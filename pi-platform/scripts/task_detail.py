@@ -26,16 +26,22 @@ def inline(line):
                   r'<a href="\2" target="_blank" rel="noopener noreferrer">\1 ↗</a>', safe)
 
 
-def markdown(text):
+def markdown(text, *, workspace=False):
     output = []
     checklist = re.compile(r"^[-*+]\s+\[([ xX])\]\s*(.*)")
     lines = [line.strip() for line in text.splitlines()]
     done = total = 0
     heading = None
+    folded = False
 
     def finish():
         if heading is not None and total:
             output[heading] = output[heading].replace("</h4>", f"<small>{done}/{total}</small></h4>")
+
+            if workspace:
+                output[heading] += f'<progress aria-label="清单完成数量" value="{done}" max="{total}"></progress>'
+        if folded:
+            output.append("</details>")
 
     for line in lines:
         title = re.match(r"^#{1,6}\s+(.+)", line)
@@ -43,8 +49,12 @@ def markdown(text):
         if title:
             finish()
             done = total = 0
-            heading = len(output)
-            output.append("<h4>" + inline(title[1]) + "</h4>")
+            folded = workspace and title[1].strip(" ：:") == "会议依据"
+            heading = None if folded else len(output)
+            if folded:
+                output.append("<details><summary>会议依据</summary>")
+            else:
+                output.append("<h4>" + inline(title[1]) + "</h4>")
         elif item:
             checked = item[1].lower() == "x"
             done += int(checked)
@@ -95,11 +105,10 @@ def panels(issue, comments, members, slug, entries, uploads, archive_status):
                            f'<a download href="/api/attachments/{aid}/download">下载</a></p></article>')
     for name, path in uploads:
         if path[1] not in files:
-            attachments.append(schedule.link(schedule.url(schedule.DOWNLOAD, issue=uid, path="/".join(path)),
-                                             name + " · 下载归档"))
+            attachments.append(schedule.file_link(name, False, path[:-1], {"issue":uid}))
     for name, folder in entries:
-        route = schedule.TASK if folder else schedule.DOWNLOAD
-        attachments.append(schedule.link(schedule.url(route, issue=uid, path=name), name + (" /" if folder else " · 下载")))
+        if not name.startswith("."):
+            attachments.append(schedule.file_link(name, folder, (), {"issue":uid}))
     listing = "".join("<div>" + item + "</div>" for item in attachments)
     return dict(details=markdown(issue.get("description") or "暂无任务说明。"),
                 activity=activity, files=warning + (listing or "<p>暂无附件</p>") + escape(archive_status))

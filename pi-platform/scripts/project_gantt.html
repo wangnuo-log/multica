@@ -184,6 +184,7 @@
   #pi-gantt-preview .td-panel p {margin:4px 0}
   #pi-gantt-preview .td-panel article {padding:12px 0;border-bottom:1px solid var(--line)}
   #pi-gantt-preview .td-panel a {color:var(--wb-accent)}
+  #pi-gantt-preview .td-panel > div:not(:has(article)) {padding:8px 0;border-bottom:1px solid var(--line)}
   #pi-gantt-preview .td-check {display:flex;gap:7px;align-items:baseline}
   #pi-gantt-preview .td-check input {margin:0}
   #pi-gantt-preview .td-footer {border-top:1px solid var(--line);padding:14px 20px;justify-content:space-between}
@@ -355,9 +356,9 @@
         <div><dt>开始日期</dt><dd>${iso(e.start)}</dd></div><div><dt>截止日期</dt><dd>${iso(e.due)}</dd></div></dl>`;
       html=`<div class="td-head"><p class="pg-context">${p.name}</p><h3 id="pg-subject">${title}</h3>
         ${overdue?`<span class="pg-overdue">已逾期 ${today-e.due} 天</span>`:''}<span>${status}</span></div>
-        <nav class="td-tabs" aria-label="任务信息"><button data-pane="details">任务详情</button><button data-pane="activity">进度动态</button><button data-pane="files">附件</button></nav>
+        <nav class="td-tabs" aria-label="任务信息"><button data-pane="details">任务详情</button><button data-pane="activity">进度动态</button><button data-pane="files">${p.archive?'工作目录':'附件'}</button></nav>
         <section class="td-panel" aria-live="polite"></section>
-        <footer class="td-footer"><a target="_top" href="/${slug}/issues/${uid}">打开原任务 ↗</a><a href="/docs/projects/task?issue=${uid}&month=${month}&mine=${mine?'1':''}&project=${project}">查看归档</a></footer>`;
+        <footer class="td-footer"><a target="_top" href="/${slug}/issues/${uid}">打开原任务 ↗</a>${p.archive?`<a href="/docs/projects/task?issue=${uid}&month=${month}&mine=${mine?'1':''}&project=${project}">打开工作目录</a>`:''}</footer>`;
       body.innerHTML=html;
       const panel=body.querySelector('.td-panel');
       const buttons=body.querySelectorAll('[data-pane]');
