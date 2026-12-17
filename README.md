@@ -1,3 +1,5 @@
+> **PI 科研工作台开发分支**：本 fork 的定制代码在 `pi/development`，基于 Multica `v0.11.1`。功能范围、构建与后续开发方式见 [README_PI.md](README_PI.md)，本次迁入的验证范围见 [PI_VALIDATION.md](PI_VALIDATION.md)。
+
 <div align="center">
 
 <picture>

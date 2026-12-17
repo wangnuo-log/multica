@@ -1,5 +1,9 @@
 # Repository Instructions
 
+## PI Fork Development
+
+The PI customization branch is `pi/development` in `wangnuo-log/multica`, pinned to the historical `v0.11.1` base. See [README_PI.md](README_PI.md) for the imported scope and [PI_VALIDATION.md](PI_VALIDATION.md) for validation limits. Maintain standalone workbench programs under `pi-platform/`. Keep internal requirements, prompts, deployment records, credentials and business data outside this public repository. An upstream upgrade is a separate change; the imported password migrations retain their historical numbering until that upgrade is planned.
+
 This codebase is yours: what it's for and how it's built are your call, and you'll keep building on it.
 
 Multica is a task management platform where people and agents collaborate on issues. These instructions apply to all coding agents working in this repository.
