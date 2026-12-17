@@ -55,6 +55,24 @@ class FinderDirectories(unittest.TestCase):
             with self.assertRaises(InvalidPath):
                 update('TASK-1_back')
 
+    @patch.dict(os.environ, PI_TASK_FINDER_FOLDER=".")
+    def test_project_mount(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ws, uid = str(uuid4()), str(uuid4())
+            aliases.prepare(tmp, ".", ws, uid, "TEST-1_first")
+            aliases.prepare(tmp, ".", ws, uid, "TEST-1_last")
+            task = Path(tmp) / "TEST-1_last"
+            self.assertEqual(list(Path(tmp).iterdir()), [task])
+            self.assertFalse(task.is_symlink())
+            with archive_directory(tmp, ws, uid) as fd:
+                self.assertEqual(os.fstat(fd).st_ino, task.stat().st_ino)
+            for name in (".", ".."):
+                with self.assertRaises(InvalidPath):
+                    with archive_directory(tmp, ws, uid, (name,)):
+                        self.fail()
+            with self.assertRaises(InvalidPath):
+                aliases.prepare(tmp, "..", ws, uid, "TEST-1_bad")
+
     def test_no_follow_or_split(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -71,10 +71,12 @@ def archive_directory(root, workspace, issue, parts=(), *, create=False):
     try:
         folder = os.environ.get("PI_TASK_FINDER_FOLDER")
         if folder:
-            validate_name(folder)
-            parent = os.open(folder, DIRECTORY_FLAGS, dir_fd=fd)
-            os.close(fd)
-            fd = parent
+            # A dot selects the project mount itself, never a user path segment.
+            if folder != ".":
+                validate_name(folder)
+                parent = os.open(folder, DIRECTORY_FLAGS, dir_fd=fd)
+                os.close(fd)
+                fd = parent
             marker = identity(workspace, issue)
             name = named_tasks(fd).get(marker)
             if not name or name.startswith("."):

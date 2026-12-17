@@ -23,11 +23,15 @@ def display_name(identifier, title):
 
 @contextmanager
 def project_folder(root, folder, workspace):
-    validate_name(folder)
+    if folder != ".":
+        validate_name(folder)
     fd = os.open(root, DIRECTORY_FLAGS)
     try:
         if workspace in os.listdir(fd):
             raise FileExistsError("请先迁移旧归档")
+        if folder == ".":
+            yield fd
+            return
         try:
             os.mkdir(folder, 0o750, dir_fd=fd)
         except FileExistsError:
