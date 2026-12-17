@@ -1,0 +1,389 @@
+"""Read and write reimbursement records in a private Multica project."""
+
+import contextlib
+import fcntl
+import io
+import json
+import os
+from pathlib import Path
+import re
+import tempfile
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, urlencode, urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from uuid import UUID, uuid4
+from zipfile import BadZipFile, ZipFile
+
+from invoice_properties import FILE_PROPERTY, InvoiceProperties
+
+
+PDF_ROUTE = "/docs/api/finance/vouchers/"
+SYNC_EXCEL_NAME = "报销台账_同步.xlsx"
+STATUS_CATEGORIES = {
+    "待开票": "todo", "已开票": "in_progress", "提交报销": "in_progress",
+    "已报销": "done", "无法开票": "cancelled",
+}
+BUILTIN_STATUSES = {"todo": "待开票", "done": "已报销", "cancelled": "无法开票"}
+RECORD = re.compile(r"(?m)^```pi-finance-v1\n([^\n]+)\n```$")
+ARCHIVE_MONTH = re.compile(r"\d{4}\.(?:0[1-9]|1[0-2])|未识别日期")
+SAFE_FILENAME = re.compile(r"[^\\/\x00-\x1f]+\.pdf", re.IGNORECASE)
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def http_json(base, headers):
+    opener = build_opener(ProxyHandler({}), NoRedirect())
+
+    def fetch(path, method="GET", payload=None):
+        data = None if payload is None else json.dumps(payload, ensure_ascii=False).encode()
+        request = Request(base.rstrip("/") + path, data=data, method=method, headers={
+            **headers, "Accept": "application/json", "Content-Type": "application/json",
+        })
+        try:
+            with opener.open(request, timeout=20) as response:
+                return json.load(response)
+        except HTTPError as exc:
+            if exc.code in (401, 403, 404):
+                raise PermissionError("当前账号无权访问报销项目或该单据") from exc
+            if exc.code == 409:
+                raise ValueError("报销任务已有更新，请重新读取后重试") from exc
+            raise OSError("Multica 报销接口失败（HTTP %d）" % exc.code) from exc
+        except URLError as exc:
+            raise OSError("Multica 报销接口暂不可用") from exc
+    return fetch
+
+
+def from_environment():
+    config_path = Path.home() / ".multica" / "config.json"
+    config = json.loads(config_path.read_text()) if config_path.is_file() else {}
+    env = os.environ
+    token_file = env.get("PI_FINANCE_TOKEN_FILE")
+    token = (Path(token_file).read_text().strip() if token_file
+             else env.get("MULTICA_TOKEN") or config.get("token"))
+    if not token:
+        raise ValueError("请使用已获授权的 Multica 账号")
+    workspace = env.get("PI_FINANCE_WORKSPACE_ID") or env.get("MULTICA_WORKSPACE_ID") or config.get("workspace_id")
+    url = env.get("PI_FINANCE_API_URL") or env.get("MULTICA_SERVER_URL") or config.get("server_url")
+    if not workspace or not url:
+        raise ValueError("请配置报销工作区和 Multica API 地址")
+    return FinanceTasks(
+        workspace, env["PI_FINANCE_PROJECT_ID"], env.get("PI_FINANCE_ROOT", "/data/finance/报销"),
+        env.get("PI_FINANCE_ORIGIN") or config.get("app_url") or url,
+        http_json(url, {"Authorization": "Bearer " + token, "X-Workspace-ID": workspace}),
+    )
+
+
+def _display(value):
+    return re.sub(r"([\\`*_{}\[\]()<>#~|])", r"\\\1", str(value or "—")).replace("\n", " ")
+
+
+def _workbook_signature(source):
+    try:
+        with ZipFile(source) as workbook:
+            # ZIP timestamps and workbook modification time may vary between
+            # two exports of the same task data.
+            return {entry.filename: (entry.CRC, entry.file_size) for entry in workbook.infolist()
+                    if entry.filename != "docProps/core.xml"}
+    except (FileNotFoundError, BadZipFile):
+        return None
+
+
+class FinanceTasks:
+    def __init__(self, workspace_id, project_id, root, origin, fetch):
+        self.workspace_id = str(UUID(workspace_id))
+        self.project_id = str(UUID(project_id))
+        self.root = Path(root).resolve()
+        parsed = urlsplit(origin)
+        if (parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username
+                or parsed.password or parsed.path not in ("", "/") or parsed.query or parsed.fragment):
+            raise ValueError("请配置 Multica 同源地址 PI_FINANCE_ORIGIN")
+        self.origin = origin.rstrip("/")
+        self.fetch = fetch
+
+    def project(self):
+        project = self.fetch("/api/projects/" + self.project_id)
+        if (project.get("id") != self.project_id or project.get("workspace_id") != self.workspace_id
+                or project.get("visibility") != "private"):
+            raise PermissionError("报销单据仅可保存在已配置的私有项目")
+        return project
+
+    def statuses(self, project):
+        workflow_id = project.get("workflow_id")
+        if not workflow_id:
+            raise ValueError("请先为报销项目绑定「财务报销」工作流")
+        workflow = self.fetch("/api/issue-workflows/" + str(UUID(workflow_id)))
+        catalog = self.fetch("/api/issue-statuses")
+        if isinstance(catalog, dict):
+            catalog = catalog["statuses"]
+        entries = {item["key"]: item for item in catalog}
+        steps = {step["status_key"] for step in workflow["steps"]}
+        statuses = {entries[key]["name"]: key for key in steps if key in entries}
+        if set(STATUS_CATEGORIES) - statuses.keys():
+            raise ValueError("报销项目缺少开票状态，请绑定「财务报销」工作流")
+        return {name: statuses[name] for name in STATUS_CATEGORIES}
+
+    def issues(self):
+        offset = 0
+        while True:
+            query = urlencode({"project_id": self.project_id, "limit": 100, "offset": offset,
+                               "sort": "created_at", "direction": "asc"})
+            result = self.fetch("/api/issues?" + query)
+            batch = result["issues"]
+            for issue in batch:
+                if issue.get("project_id") != self.project_id:
+                    raise PermissionError("收到非报销项目的任务")
+                yield issue
+            offset += len(batch)
+            if offset >= result["total"]:
+                return
+            if not batch:
+                raise OSError("Multica 报销任务分页异常")
+
+    def records(self, properties=None):
+        statuses = self.statuses(self.project())
+        properties = properties or InvoiceProperties(self.fetch)
+        reverse = {**BUILTIN_STATUSES, **{key: name for name, key in statuses.items()}}
+        records, vouchers = {}, set()
+        for issue in self.issues():
+            matches = RECORD.findall(issue.get("description") or "")
+            if not matches:
+                if str(issue.get("title", "")).startswith("报销单 #") or "pi-finance-v1" in str(issue.get("description")):
+                    raise ValueError("报销任务 %s 的记录字段缺失" % issue["identifier"])
+                continue
+            data = json.loads(matches[0])
+            row = data["row"]
+            serial = row["序号"]
+            voucher_id = str(UUID(data["voucher_id"]))
+            if len(matches) != 1 or type(serial) is not int or serial < 1 or serial in records or voucher_id in vouchers:
+                raise ValueError("报销任务序号不唯一或格式无效")
+            vouchers.add(voucher_id)
+            values = issue.get("properties") or {}
+            native_fields = data.get("native_fields", False)
+            properties.overlay(row, values, native_fields)
+            if native_fields and properties.definitions[FILE_PROPERTY]["id"] not in values:
+                row["凭证文件"] = None
+            row["所属项目"] = row["所属项目"] or "公共"
+            row["报销申请人"] = row["报销申请人"] or "待确认"
+            old_status = row["开票状态"]
+            row["开票状态"] = reverse.get(issue["status"], old_status)
+            if row["开票状态"] == "无法开票":
+                row["报销情况"] = "不可报销"
+                row["报销金额"] = 0.0 if row["票面金额"] is not None else None
+                row["不可报销金额"] = row["票面金额"]
+                row["不可报销原因"] = row["不可报销原因"] or "商家/平台无法开票（待补充）"
+            elif row["票面金额"] is not None and row["报销金额"] is None and row["不可报销金额"] is None:
+                blocked = row["报销情况"] == "不可报销"
+                row["报销金额"] = 0.0 if blocked else row["票面金额"]
+                row["不可报销金额"] = row["票面金额"] if blocked else 0.0
+            records[serial] = (row, {**issue, "voucher_id": voucher_id})
+        return records, statuses
+
+    def voucher(self, value):
+        relative = Path(value)
+        if (relative.is_absolute() or len(relative.parts) != 3 or ".." in relative.parts
+                or not ARCHIVE_MONTH.fullmatch(relative.parts[1])
+                or not SAFE_FILENAME.fullmatch(relative.name)):
+            raise FileNotFoundError("该单据的归档 PDF 不可用")
+        path = self.root / relative
+        if path.resolve() != path or not path.is_file():
+            raise FileNotFoundError("该单据的归档 PDF 不可用")
+        with path.open("rb") as fh:
+            if fh.read(5) != b"%PDF-":
+                raise FileNotFoundError("该单据的归档 PDF 不可用")
+        return path
+
+    def voucher_url(self, issue):
+        return self.origin + PDF_ROUTE + issue["voucher_id"]
+
+    def workbook_rows(self, records):
+        workspace = self.fetch("/api/workspaces/" + self.workspace_id)
+        slug = quote(workspace["slug"], safe="")
+        return [
+            {**row, "任务链接": "/%s/issues/%s" % (slug, issue["id"]),
+             "任务编号": issue["identifier"],
+             "原件链接": self.voucher_url(issue) if row["凭证文件"] else ""}
+            for _, (row, issue) in sorted(records.items())
+        ]
+
+    def description(self, row, voucher_id):
+        fields = ("报销申请人", "所属项目", "类目", "开票日期", "发票号码", "销售方",
+                  "票面金额", "报销金额", "不可报销金额", "提交批次", "记录时间", "备注")
+        text = "\n".join("- **%s**　%s" % (name, _display(row.get(name))) for name in fields)
+        link = ("[打开归档 PDF](%s)" % self.voucher_url({"voucher_id": voucher_id})
+                if row["凭证文件"] else "待补发票原件")
+        return "%s\n\n%s\n\n```pi-finance-v1\n%s\n```" % (
+            text, link, json.dumps({"voucher_id": voucher_id, "native_fields": True, "row": row},
+                                   ensure_ascii=False, allow_nan=False),
+        )
+
+    def save_row(self, row, previous, statuses, ledger, properties):
+        row = dict(row)
+        value = row["凭证文件"]
+        if value:
+            try:
+                value = Path(value).relative_to(self.root).as_posix()
+            except ValueError:
+                raise ValueError("凭证不在报销归档目录") from None
+            self.voucher(value)
+        row["凭证文件"] = value or ""
+        for key in ledger.COLUMNS:
+            if key not in ("发票号码", "凭证文件"):
+                row[key] = ledger.mask(row[key])
+        voucher_id = previous["voucher_id"] if previous else str(uuid4())
+        url = self.voucher_url({"voucher_id": voucher_id})
+        fields = properties.values(row, url)
+        status = statuses[row["开票状态"]]
+        payload = {"description": self.description(row, voucher_id)}
+        if previous:
+            payload.update(expected_revision=previous["revision"], suppress_run=True)
+            issue_path = "/api/issues/" + previous["id"]
+            self.fetch(issue_path, "PUT", payload)
+            properties.change(self.fetch, previous["id"], previous.get("properties") or {}, fields,
+                              status if status != previous["status"] else None)
+            issue = self.fetch(issue_path)
+        else:
+            title = ("报销单 #%s ｜ %s" % (row["序号"], row["报销内容"]))[:155]
+            payload.update(title=title, project_id=self.project_id, status=status, properties=fields,
+                           pr_auto_complete_disabled=True)
+            issue = self.fetch("/api/issues", "POST", payload)
+        return {**issue, "voucher_id": voucher_id}
+
+    def run(self, args, ledger):
+        writes = args.cmd in ("add", "update", "verify", "recategorize") and not getattr(args, "dry_run", False)
+        root = getattr(args, "root", None)
+        if root and Path(root).resolve() != self.root:
+            raise ValueError("归档目录与已配置的报销目录不一致")
+        if args.cmd in ("add", "verify"):
+            args.root = str(self.root)
+        if not writes:
+            return self._run_locked(args, ledger, writes)
+        with self._write_lock():
+            return self._run_locked(args, ledger, writes)
+
+    @contextlib.contextmanager
+    def _write_lock(self):
+        self.project()
+        self.root.mkdir(parents=True, exist_ok=True)
+        with (self.root / ".multica-finance.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            yield
+
+    def _run_locked(self, args, ledger, writes):
+        properties = InvoiceProperties(self.fetch)
+        records, statuses = self.records(properties)
+        old_rows = {}
+        with tempfile.TemporaryDirectory(prefix="pi-finance-") as temp:
+            temporary = str(Path(temp) / "projection.xlsx")
+            workbook = ledger.open_ledger(temporary)
+            sheet = workbook[ledger.DETAIL]
+            for serial, (row, _) in sorted(records.items()):
+                row = dict(row)
+                if row["凭证文件"]:
+                    row["凭证文件"] = str(self.root / row["凭证文件"])
+                old_rows[serial] = {key: None if value == "" else value for key, value in row.items()}
+                sheet.append([row.get(name) for name in ledger.COLUMNS])
+                for cell in sheet[sheet.max_row]:
+                    if isinstance(cell.value, str):
+                        cell.data_type = "s"
+            workbook.save(temporary)
+            args.ledger = temporary
+            if args.cmd == "export" and not args.out:
+                suffix = "_".join(part for part in (ledger.safe_dirname(args.project) if args.project else "",
+                                                     args.month or "") if part)
+                args.out = str(self.root / "导出" / ("报销明细_%s.xlsx" % suffix))
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                args.func(args)
+            report = json.loads(output.getvalue())
+            if args.cmd == "export":
+                self._link_export(args.out, records, ledger)
+            if "台账" in report:
+                report["台账"] = "Multica 报销任务"
+            if writes:
+                workbook = ledger.open_ledger(temporary)
+                updated = []
+                for _, row in ledger.data_rows(workbook[ledger.DETAIL]):
+                    serial = row["序号"]
+                    if row == old_rows.get(serial):
+                        continue
+                    previous = records.get(serial, (None, None))[1]
+                    issue = self.save_row(row, previous, statuses, ledger, properties)
+                    updated.append({"序号": serial, "任务": issue["identifier"], "任务ID": issue["id"],
+                                    "原件链接": self.voucher_url(issue) if row["凭证文件"] else ""})
+                report["报销任务"] = updated
+                try:
+                    report["Excel同步"] = self._sync_excel_locked(ledger)
+                except (OSError, ValueError, KeyError, TypeError) as exc:
+                    report["Excel同步"] = {"状态": "待重试", "原因": str(exc)}
+            for duplicate in report.get("已存在跳过", []):
+                serial = duplicate["已登记于"]["序号"]
+                known = records.get(serial)
+                if known:
+                    row, issue = known
+                    duplicate["已登记于"]["任务"] = issue["identifier"]
+                    if row["凭证文件"]:
+                        duplicate["已登记于"]["原件链接"] = self.voucher_url(issue)
+            return report
+
+    def sync_excel(self, ledger):
+        with self._write_lock():
+            return self._sync_excel_locked(ledger)
+
+    def _sync_excel_locked(self, ledger):
+        records, _ = self.records()
+        rows = self.workbook_rows(records)
+        workbook = ledger.export_task_workbook(rows, self.origin)
+        directory = self.root / "导出"
+        target = directory / SYNC_EXCEL_NAME
+        if directory.resolve() != directory or target.is_symlink():
+            raise ValueError("Excel 同步目录不可使用符号链接")
+        if not directory.exists():
+            directory.mkdir(mode=0o700)
+            if os.geteuid() == 0:
+                owner = self.root.stat()
+                os.chown(directory, owner.st_uid, owner.st_gid)
+
+        stream = io.BytesIO()
+        workbook.save(stream)
+        same = _workbook_signature(stream) == _workbook_signature(target)
+        if not same:
+            fd, temporary = tempfile.mkstemp(dir=directory, suffix=".xlsx")
+            try:
+                with os.fdopen(fd, "wb") as file:
+                    if os.geteuid() == 0:
+                        owner = directory.stat()
+                        os.fchown(file.fileno(), owner.st_uid, owner.st_gid)
+                    file.write(stream.getvalue())
+                    file.flush()
+                    os.fsync(file.fileno())
+                os.replace(temporary, target)
+            finally:
+                if os.path.exists(temporary):
+                    os.unlink(temporary)
+        return {"状态": "已一致" if same else "已更新", "文件": str(target), "单据数": len(rows),
+                "票面合计": round(sum(row["票面金额"] or 0 for row in rows), 2)}
+
+    def backfill_fields(self):
+        properties = InvoiceProperties(self.fetch)
+        records, _ = self.records(properties)
+        for row, issue in records.values():
+            if row["凭证文件"]:
+                self.voucher(row["凭证文件"])
+            current = issue.get("properties") or {}
+            desired = properties.values(row, self.voucher_url(issue))
+            properties.change(self.fetch, issue["id"], current, {**desired, **current})
+        return {"报销单据": len(records)}
+
+    def _link_export(self, path, records, ledger):
+        workbook = ledger.open_ledger(path)
+        sheet = workbook[ledger.DETAIL]
+        for index, row in ledger.data_rows(sheet):
+            if row["凭证文件"]:
+                cell = sheet.cell(index, ledger.COL["凭证文件"])
+                cell.value = "打开归档 PDF"
+                cell.hyperlink = self.voucher_url(records[row["序号"]][1])
+                cell.style = "Hyperlink"
+        workbook.save(path)

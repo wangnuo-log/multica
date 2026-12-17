@@ -1,5 +1,6 @@
 import type { ListWeixinInstallationsResponse, WeixinLogin } from "../types/weixin";
 import { ListWeixinInstallationsSchema, WeixinLoginSchema, EMPTY_WEIXIN_INSTALLATIONS, INVALID_WEIXIN_LOGIN } from "../weixin/schema";
+import { SlidePreviewSchema, type SlidePreview } from "../results/schema";
 import {
   DocSchema,
   DocSummarySchema,
@@ -29,6 +30,7 @@ import { archivedInboxQuery, type ArchivedInboxFilters } from "../inbox/filters"
 import type { ArchivedInboxPage, ArchivedInboxFacets } from "../types/inbox";
 import { parseQoderConnection, parseQoderCatalog, type QoderInput } from "../runtimes/qoder-schema";
 import { configStore } from "../config";
+import { PasswordLoginSchema, PasswordStatusSchema, PasswordAccountsSchema, type PasswordAccountWire } from "./password-schemas";
 import type {
   Issue,
   IssuePriority,
@@ -1305,6 +1307,39 @@ export class ApiClient {
    */
   request(path: string, init?: RequestInit): Promise<unknown> {
     return this.fetch<unknown>(path, init);
+  }
+
+  async passwordLogin(email: string, password: string): Promise<LoginResponse> {
+    const raw = await this.fetch<unknown>("/auth/password", { method: "POST", body: JSON.stringify({ email, password }), signal: AbortSignal.timeout(15000) });
+    const checked = PasswordLoginSchema.safeParse(raw);
+    const parsed = parseWithFallback<LoginResponse | null>(checked.success ? checked.data : null, PasswordLoginSchema, null, { endpoint: "POST /auth/password" });
+    if (!parsed?.token || !parsed.user?.id) throw new Error("Invalid login response; please try again");
+    return parsed;
+  }
+
+  async passwordStatus(): Promise<{ enabled: boolean; isAdmin: boolean }> {
+    const raw = await this.fetch<unknown>("/api/me/password");
+    const parsed = parseWithFallback(raw, PasswordStatusSchema, { enabled: false, is_admin: false }, { endpoint: "GET /api/me/password" });
+    return { enabled: parsed.enabled, isAdmin: parsed.is_admin };
+  }
+
+  async changePassword(currentPassword: string, newPassword: string, confirmPassword: string): Promise<void> {
+    await this.fetch("/api/me/password", { method: "POST", body: JSON.stringify({ current_password: currentPassword, new_password: newPassword, confirm_password: confirmPassword }), signal: AbortSignal.timeout(15000) });
+  }
+
+  async listPasswordAccounts(): Promise<{ id: string; email: string; name: string; isAdmin: boolean }[]> {
+    const raw = await this.fetch<unknown>("/api/accounts");
+    const parsed = parseWithFallback<PasswordAccountWire[]>(raw, PasswordAccountsSchema, [], { endpoint: "GET /api/accounts" });
+    return parsed.map(({ is_admin, ...account }) => ({ ...account, isAdmin: is_admin }));
+  }
+
+  async createPasswordAccount(email: string, name: string, password: string): Promise<User> {
+    const raw = await this.fetch<unknown>("/api/accounts", { method: "POST", body: JSON.stringify({ email, name, password }), signal: AbortSignal.timeout(15000) });
+    return parseWithFallback(raw, UserSchema, EMPTY_USER, { endpoint: "POST /api/accounts" });
+  }
+
+  async resetPasswordAccount(id: string, password: string): Promise<void> {
+    await this.fetch(`/api/accounts/${encodeURIComponent(id)}/password`, { method: "POST", body: JSON.stringify({ password }), signal: AbortSignal.timeout(15000) });
   }
 
   // Auth
@@ -4717,6 +4752,33 @@ export class ApiClient {
       text: await res.text(),
       originalContentType: res.headers.get("X-Original-Content-Type") ?? "",
     };
+  }
+
+  // PPTX slide preview metadata: page count plus the source hash pages are
+  // fetched against. 422/413/415/503 surface renderer limits; the viewer
+  // falls back to download.
+  async getAttachmentSlides(id: string, signal?: AbortSignal): Promise<SlidePreview> {
+    const raw = await this.fetch<unknown>(`/api/attachments/${encodeURIComponent(id)}/slides`, { signal });
+    const parsed = parseWithFallback<SlidePreview | null>(raw, SlidePreviewSchema, null, {
+      endpoint: "GET /api/attachments/:id/slides",
+    });
+    if (!parsed) throw new Error("Invalid slide preview response");
+    return parsed;
+  }
+
+  // One rendered slide page as PNG. A 409 means the source file changed
+  // since the metadata call — the viewer reloads metadata and restarts.
+  async getAttachmentSlide(id: string, hash: string, page: number, signal?: AbortSignal): Promise<Blob> {
+    const response = await this.fetchRaw(
+      `/api/attachments/${encodeURIComponent(id)}/slides/${page}?source_sha256=${encodeURIComponent(hash)}`,
+      { signal },
+    );
+    if (response.headers.get("Content-Type")?.split(";")[0] !== "image/png") {
+      throw new Error("Invalid slide image response");
+    }
+    const blob = await response.blob();
+    if (blob.size > 8 * 1024 * 1024) throw new Error("Slide image exceeds preview limits");
+    return blob;
   }
 
   // Fetches the raw bytes of an attachment through the unified download

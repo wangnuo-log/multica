@@ -9,6 +9,7 @@ interface ConfigState {
   // (CloudFront signing enabled server-side). Renderers must not treat a raw
   // storage URL on that domain as a loadable media source (MUL-3254).
   cdnSigned: boolean;
+  passwordLogin: boolean;
   allowSignup: boolean;
   googleClientId: string;
   daemonServerUrl: string;
@@ -55,6 +56,7 @@ interface ConfigState {
   setCdnConfig: (config: { cdnDomain: string; cdnSigned?: boolean }) => void;
   setAttachmentPublicUrl: (url?: string) => void;
   setAuthConfig: (config: {
+    passwordLogin?: boolean;
     allowSignup: boolean;
     googleClientId?: string;
     workspaceCreationDisabled?: boolean;
@@ -80,6 +82,7 @@ export const configStore = createStore<ConfigState>((set) => ({
   cdnDomain: "",
   attachmentPublicUrl: "",
   cdnSigned: false,
+  passwordLogin: false,
   allowSignup: true,
   googleClientId: "",
   daemonServerUrl: "",
@@ -99,11 +102,12 @@ export const configStore = createStore<ConfigState>((set) => ({
   setCdnConfig: ({ cdnDomain, cdnSigned = false }) => set({ cdnDomain, cdnSigned }),
   setAttachmentPublicUrl: (url = "") => set({ attachmentPublicUrl: url }),
   setAuthConfig: ({
+    passwordLogin = false,
     allowSignup,
     googleClientId = "",
     workspaceCreationDisabled = false,
     vcsIntegrationAvailable = false,
-  }) => set({ allowSignup, googleClientId, workspaceCreationDisabled, vcsIntegrationAvailable }),
+  }) => set({ passwordLogin, allowSignup, googleClientId, workspaceCreationDisabled, vcsIntegrationAvailable }),
   setDaemonConfig: ({
     daemonServerUrl = "",
     daemonAppUrl = "",

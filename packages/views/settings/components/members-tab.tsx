@@ -87,7 +87,7 @@ import {
   shareLinkListOptions,
   workspaceKeys,
 } from "@multica/core/workspace/queries";
-import { api, errorCode } from "@multica/core/api";
+import { api, errorCode, getPiMemberTags, MemberTagsError } from "@multica/core/api";
 import { useLocale, useT } from "../../i18n";
 import { ObjectSectionEmpty } from "../../layout/object-page";
 import {
@@ -98,6 +98,8 @@ import {
 } from "./settings-layout";
 import { resolveSettingsLocation, settingsHref } from "./settings-navigation";
 import { formatStripeMinorAmount } from "./billing-format";
+import { MemberCapabilityTags, memberCapabilityTagsKey } from "./member-capability-tags";
+import { MemberTrainingButton } from "./member-training-frame";
 import {
   isSingleSeatInvitePreview,
   purchasedSeatIsReadyForInvitation,
@@ -180,6 +182,8 @@ function MemberRow({
   busy,
   onRoleChange,
   onRemove,
+  capabilityTags,
+  trainingWorkspaceId,
 }: {
   member: MemberWithUser;
   canManage: boolean;
@@ -191,6 +195,8 @@ function MemberRow({
   busy: boolean;
   onRoleChange: (role: MemberRole) => void;
   onRemove: () => void;
+  capabilityTags?: { workspaceId: string; tags: string[] };
+  trainingWorkspaceId?: string;
 }) {
   const { t } = useT("settings");
   const locale = useLocale();
@@ -215,6 +221,15 @@ function MemberRow({
           ) : null}
         </div>
         <div className="truncate text-caption text-muted-foreground">{member.email}</div>
+        {capabilityTags && (
+          <MemberCapabilityTags workspaceId={capabilityTags.workspaceId} userId={member.user_id}
+            name={member.name} tags={capabilityTags.tags} />
+        )}
+        {trainingWorkspaceId && (
+          <div className="mt-1">
+            <MemberTrainingButton workspaceId={trainingWorkspaceId} memberId={member.user_id} name={member.name} />
+          </div>
+        )}
       </div>
       <span className="hidden w-32 shrink-0 text-caption tabular-nums text-muted-foreground md:block">
         {t(($) => $.members.joined, {
@@ -409,7 +424,10 @@ function ShareLinkRow({
   );
 }
 
-export function MembersTab() {
+export function MembersTab({
+  capabilityTagsEnabled = false,
+  trainingEnabled = false,
+}: { capabilityTagsEnabled?: boolean; trainingEnabled?: boolean } = {}) {
   const { t } = useT("settings");
   const { t: billingT } = useT("billing");
   const locale = useLocale();
@@ -479,6 +497,19 @@ export function MembersTab() {
 
   const currentMember = members.find((m) => m.user_id === user?.id) ?? null;
   const canManageWorkspace = currentMember?.role === "owner" || currentMember?.role === "admin";
+  const { data: capabilityTags } = useQuery({
+    queryKey: memberCapabilityTagsKey(wsId),
+    enabled: Boolean(wsId && capabilityTagsEnabled && canManageWorkspace && view === "members"),
+    retry: false,
+    queryFn: async () => {
+      try {
+        return await getPiMemberTags(wsId);
+      } catch (error) {
+        if (error instanceof MemberTagsError && [403, 404].includes(error.status)) return null;
+        throw error;
+      }
+    },
+  });
 
   // The Team panel's invite button links here with `?invite=1`; it waits for
   // the member list so only managers get the dialog.
@@ -987,6 +1018,9 @@ export function MembersTab() {
                     busy={memberActionId === m.id}
                     onRoleChange={(role) => handleRoleChange(m.id, role)}
                     onRemove={() => handleRemoveMember(m)}
+                    trainingWorkspaceId={trainingEnabled && currentMember?.role === "owner" ? wsId : undefined}
+                    capabilityTags={canManageWorkspace && capabilityTagsEnabled && capabilityTags
+                      ? { workspaceId: wsId, tags: capabilityTags[m.user_id] ?? [] } : undefined}
                   />
                 </div>
               ))}

@@ -13,6 +13,10 @@
     "skills": "스킬",
     "settings": "설정",
     "views": "뷰",
+    "board": "경비 정산",
+    "achievements": "연구 성과",
+    "knowledge_graph": "지식 그래프",
+    "calendar": "캘린더",
     "docs": "문서"
   },
   "tab": {
@@ -104,6 +108,10 @@
     "team": "팀",
     "chat": "채팅",
     "autopilots": "자동화",
+    "board": "경비 정산",
+    "achievements": "연구 성과",
+    "knowledge_graph": "지식 그래프",
+    "calendar": "캘린더",
     "switch_workspace": "워크스페이스 전환",
     "pin_workspace": "작업 공간 고정",
     "unpin_workspace": "고정 해제",

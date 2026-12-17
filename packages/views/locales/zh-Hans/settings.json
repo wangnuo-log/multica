@@ -1551,6 +1551,11 @@
       "try_again": "请重试。"
     }
   },
+  "training": {
+    "mine": "我的培养",
+    "plan": "培养规划",
+    "member_plan": "{{name}}的培养规划"
+  },
   "members": {
     "invite_title": "邀请成员",
     "invite_email_placeholder": "user@company.com",

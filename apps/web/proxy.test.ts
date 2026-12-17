@@ -114,6 +114,11 @@ describe("proxy legacy workspace route redirects", () => {
     expect(redirectLocation("/acme/squads", sessionCookies)).toBeNull();
   });
 
+  it("uses tasks as the root destination for the PI workspace", () => {
+    expect(redirectLocation("/", { multica_logged_in: "1", last_workspace_slug: "workspace" }))
+      .toBe("https://app.multica.test/workspace/issues");
+  });
+
   it("redirects app-host root URLs to the last workspace", () => {
     expect(redirectLocation("/", sessionCookies)).toBe(
       "https://app.multica.test/acme/issues",

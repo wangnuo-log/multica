@@ -33,6 +33,7 @@ import { resolveRailOrder, useRailOrderStore } from "@multica/core/navigation";
 import {
   RAIL_SPACES,
   useCurrentWorkspace,
+  usesPiWorkspacePages,
   useWorkspacePaths,
   type AppSpaceId,
   type RailSpaceId,
@@ -362,7 +363,9 @@ export function AppRail({
   const shell = useAppShell();
   const badges = useRailBadges();
   const space = shell?.space ?? null;
-  const wsId = useCurrentWorkspace()?.id;
+  const workspace = useCurrentWorkspace();
+  const wsId = workspace?.id;
+  const piPages = usesPiWorkspacePages(workspace?.slug ?? null);
   const workHref = useInboxReturnHref(shell?.spaceHref("work", p.issues()) ?? p.issues(), wsId);
   const settingsPeek = usePeekHandlers("settings", space === "settings");
   const savedOrder = useRailOrderStore((s) => s.order);
@@ -372,8 +375,9 @@ export function AppRail({
   // place when the flag is turned on; it is only left out of what renders.
   const docsEnabled = useFeatureEnabled(DOCS_V1_FLAG, false);
   const visibleOrder = useMemo(
-    () => (docsEnabled ? order : order.filter((id) => id !== "docs")),
-    [docsEnabled, order],
+    () => order.filter((id) => id !== "achievements" && (docsEnabled || id !== "docs") &&
+      (piPages || (id !== "achievements" && id !== "knowledge-graph"))),
+    [docsEnabled, order, piPages],
   );
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
   const { arm: armClickGuard, release: releaseClickGuard } = useDragClickGuard();
@@ -396,6 +400,30 @@ export function AppRail({
       icon: routeIconForPath(p.issues()),
       label: t(($) => $.rail.work),
       fullLabel: t(($) => $.spaces.work),
+    },
+    achievements: {
+      href: p.achievements(),
+      icon: routeIconForPath(p.achievements()),
+      label: t(($) => $.rail.achievements),
+      fullLabel: t(($) => $.nav.achievements),
+    },
+    "knowledge-graph": {
+      href: p.knowledgeGraph(),
+      icon: routeIconForPath(p.knowledgeGraph()),
+      label: t(($) => $.rail.knowledge_graph),
+      fullLabel: t(($) => $.nav.knowledge_graph),
+    },
+    board: {
+      href: p.board(),
+      icon: routeIconForPath(p.board()),
+      label: t(($) => $.rail.board),
+      fullLabel: t(($) => $.nav.board),
+    },
+    calendar: {
+      href: p.calendar(),
+      icon: routeIconForPath(p.calendar()),
+      label: t(($) => $.rail.calendar),
+      fullLabel: t(($) => $.nav.calendar),
     },
     docs: {
       href: p.docs(),

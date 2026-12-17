@@ -1566,6 +1566,11 @@
       "try_again": "Veuillez réessayer."
     }
   },
+  "training": {
+    "mine": "Ma formation",
+    "plan": "Plan de formation",
+    "member_plan": "Plan de formation de {{name}}"
+  },
   "members": {
     "invite_title": "Inviter un membre",
     "invite_email_placeholder": "utilisateur@entreprise.com",

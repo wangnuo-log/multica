@@ -13,6 +13,10 @@
     "skills": "Skills",
     "settings": "Ajustes",
     "views": "Vistas",
+    "board": "Reembolsos",
+    "achievements": "Logros",
+    "knowledge_graph": "Grafo de conocimiento",
+    "calendar": "Calendario",
     "docs": "Documentos"
   },
   "tab": {
@@ -105,6 +109,10 @@
     "team": "Equipo",
     "chat": "Chat",
     "autopilots": "Auto",
+    "board": "Reembolsos",
+    "achievements": "Logros",
+    "knowledge_graph": "Grafo de conocimiento",
+    "calendar": "Calendario",
     "switch_workspace": "Cambiar de espacio de trabajo",
     "pin_workspace": "Fijar espacio de trabajo",
     "unpin_workspace": "Desfijar espacio de trabajo",

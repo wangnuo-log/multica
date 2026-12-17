@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -56,7 +57,7 @@ func rejectTemporarilyDisabledUser(w http.ResponseWriter, r *http.Request, userI
 // local DB. When nil (Fleet URL unset) mcn_ tokens are rejected at the
 // prefix branch — we don't fall through to the mul_ / JWT paths, since
 // an mcn_ string is by construction not a valid mul_ PAT or JWT.
-func Auth(queries *db.Queries, patCache *auth.PATCache, cloudPAT *auth.CloudPATVerifier, cfSigner *auth.CloudFrontSigner) func(http.Handler) http.Handler {
+func Auth(queries *db.Queries, patCache *auth.PATCache, cloudPAT *auth.CloudPATVerifier, cfSigner *auth.CloudFrontSigner, credentialDB ...db.DBTX) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// X-Actor-Source is server-set only — any value supplied by
@@ -67,6 +68,8 @@ func Auth(queries *db.Queries, patCache *auth.PATCache, cloudPAT *auth.CloudPATV
 			// to convince a downstream handler that its request came
 			// from a non-task-token path.
 			r.Header.Del("X-Actor-Source")
+			r.Header.Del("X-Password-Session")
+			r.Header.Del("X-Password-Version")
 
 			// Agent identity is server-set for exactly the same reason,
 			// and the rest of the codebase already assumes it (see
@@ -283,6 +286,23 @@ func Auth(queries *db.Queries, patCache *auth.PATCache, cloudPAT *auth.CloudPATV
 				slog.Warn("auth: invalid claims", "path", r.URL.Path)
 				http.Error(w, `{"error":"invalid claims"}`, http.StatusUnauthorized)
 				return
+			}
+			var credentialStore db.DBTX
+			if len(credentialDB) > 0 {
+				credentialStore = credentialDB[0]
+			}
+			versioned, err := auth.ValidatePasswordSession(r.Context(), credentialStore, sub, claims)
+			if err != nil {
+				status := http.StatusServiceUnavailable
+				if errors.Is(err, auth.ErrPasswordSessionExpired) {
+					status = http.StatusUnauthorized
+				}
+				writeError(w, status, "session invalid or authentication unavailable")
+				return
+			}
+			if versioned {
+				r.Header.Set("X-Password-Session", "true")
+				r.Header.Set("X-Password-Version", strconv.FormatInt(int64(claims["pwd_v"].(float64)), 10))
 			}
 			email, _ := claims["email"].(string)
 			if rejectTemporarilyDisabledUser(w, r, sub, email, "jwt") {

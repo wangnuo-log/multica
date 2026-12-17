@@ -61,6 +61,7 @@ function LoginPageContent() {
   const router = useRouter();
   const qc = useQueryClient();
   const { t } = useT("auth");
+  const passwordLogin = useConfigStore((state) => state.passwordLogin);
   const googleClientId = useConfigStore((state) => state.googleClientId);
   const user = useAuthStore((s) => s.user);
   const isLoading = useAuthStore((s) => s.isLoading);
@@ -239,6 +240,7 @@ function LoginPageContent() {
       onTokenObtained={setLoggedInCookie}
       extra={
         <span className="text-caption text-muted-foreground">
+          {passwordLogin && <><Link href="/account" className="font-medium text-foreground underline">{t(($) => $.password.security)}</Link><br /></>}
           {t(($) => $.web.prefer_desktop)}{" "}
           <Link
             href="/download"

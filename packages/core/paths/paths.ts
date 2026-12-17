@@ -86,6 +86,10 @@ function workspaceScoped(slug: string) {
     runtimeSettings: (machineId: string, runtimeId: string) =>
       `${ws}/runtimes/${encode(machineId)}/runtime/${encode(runtimeId)}`,
     docs: () => `${ws}/docs`,
+    board: () => `${ws}/board`,
+    achievements: () => `${ws}/achievements`,
+    knowledgeGraph: () => `${ws}/knowledge-graph`,
+    calendar: () => `${ws}/calendar`,
     docDetail: (id: string) => `${ws}/docs/${encode(id)}`,
     docHistory: (id: string) => `${ws}/docs/${encode(id)}/history`,
     docFolder: (id: string) => `${ws}/docs/folders/${encode(id)}`,
@@ -119,4 +123,8 @@ const GLOBAL_PREFIXES = ["/login", "/workspaces/", "/invite/", "/invitations", "
 
 export function isGlobalPath(path: string): boolean {
   return GLOBAL_PREFIXES.some((p) => path === p || path.startsWith(p));
+}
+
+export function usesPiWorkspacePages(slug: string | null): boolean {
+  return slug === "workspace";
 }

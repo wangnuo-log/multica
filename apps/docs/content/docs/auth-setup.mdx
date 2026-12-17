@@ -3,6 +3,10 @@ title: Sign-in and signup
 description: Configure email verification codes, Google sign-in, and who can sign up.
 ---
 
+## Optional password login for this local build
+
+This custom self-host build supports `MULTICA_PASSWORD_LOGIN=true`. It replaces email codes and Google login with email/password authentication; existing users keep their IDs, workspaces and personal tokens. Apply the password migrations, disable fixed codes, and initialize only the designated existing account with `multica auth password-init` using its own personal token and protected stdin. The operator sets `MULTICA_PASSWORD_BOOTSTRAP_EMAIL`; initialization cannot overwrite an existing password. Change passwords in account settings. This option is not part of the unmodified v0.11.1 release.
+
 import { Callout } from "fumadocs-ui/components/callout";
 import { Step, Steps } from "fumadocs-ui/components/steps";
 

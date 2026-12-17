@@ -30,6 +30,9 @@ export type RouteIconName =
   | "Bot"
   | "Users"
   | "BarChart3"
+  | "CalendarDays"
+  | "LayoutDashboard"
+  | "Network"
   | "Monitor"
   | "Server"
   | "BookOpenText"
@@ -57,6 +60,10 @@ export type NavLabelKey =
   | "usage"
   | "runtimes"
   | "docs"
+  | "board"
+  | "achievements"
+  | "knowledge_graph"
+  | "calendar"
   | "skills"
   | "settings";
 
@@ -74,6 +81,10 @@ export type WorkspacePageKey =
   | "usage"
   | "runtimes"
   | "docs"
+  | "board"
+  | "achievements"
+  | "knowledgeGraph"
+  | "calendar"
   | "skills"
   | "settings";
 
@@ -103,6 +114,10 @@ export const WORKSPACE_PAGES: Record<WorkspacePageKey, WorkspacePage> = {
   usage: { segment: "usage", icon: "BarChart3", navKey: "usage" },
   runtimes: { segment: "runtimes", icon: "Monitor", navKey: "runtimes" },
   docs: { segment: "docs", icon: "FileText", navKey: "docs" },
+  board: { segment: "board", icon: "BarChart3", navKey: "board" },
+  achievements: { segment: "achievements", icon: "LayoutDashboard", navKey: "achievements" },
+  knowledgeGraph: { segment: "knowledge-graph", icon: "Network", navKey: "knowledge_graph" },
+  calendar: { segment: "calendar", icon: "CalendarDays", navKey: "calendar" },
   skills: { segment: "skills", icon: "BookOpenText", navKey: "skills" },
   settings: { segment: "settings", icon: "Settings", navKey: "settings" },
 };

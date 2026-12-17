@@ -3,6 +3,10 @@ title: ログインとサインアップ
 description: メール認証コード、Google ログイン、新規登録の範囲を設定します。
 ---
 
+## このローカルビルドのパスワードログイン
+
+このカスタムビルドは `MULTICA_PASSWORD_LOGIN=true` に対応し、メールコードと Google ログインをメールとパスワードに置き換えます。既存のユーザー ID、ワークスペース、個人トークンは保持されます。マイグレーションを適用し、固定コードを無効にしてから、本人の個人トークンと保護された標準入力を使って `multica auth password-init` を実行します。対象の既存アカウントは `MULTICA_PASSWORD_BOOTSTRAP_EMAIL` で指定します。初期化は既存パスワードを上書きしません。変更はアカウント設定で行います。公式 v0.11.1 には含まれません。
+
 import { Callout } from "fumadocs-ui/components/callout";
 import { Step, Steps } from "fumadocs-ui/components/steps";
 

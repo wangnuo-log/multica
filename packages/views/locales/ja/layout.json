@@ -13,6 +13,10 @@
     "skills": "スキル",
     "settings": "設定",
     "views": "ビュー",
+    "board": "経費精算",
+    "achievements": "研究成果",
+    "knowledge_graph": "ナレッジグラフ",
+    "calendar": "カレンダー",
     "docs": "ドキュメント"
   },
   "tab": {
@@ -104,6 +108,10 @@
     "team": "チーム",
     "chat": "チャット",
     "autopilots": "自動化",
+    "board": "経費精算",
+    "achievements": "研究成果",
+    "knowledge_graph": "ナレッジグラフ",
+    "calendar": "カレンダー",
     "switch_workspace": "ワークスペースを切り替え",
     "pin_workspace": "ワークスペースをピン留め",
     "unpin_workspace": "ピン留めを解除",

@@ -1551,6 +1551,11 @@
       "try_again": "もう一度お試しください。"
     }
   },
+  "training": {
+    "mine": "自分の育成計画",
+    "plan": "育成計画",
+    "member_plan": "{{name}}の育成計画"
+  },
   "members": {
     "invite_title": "メンバーを招待",
     "invite_email_placeholder": "user@company.com",

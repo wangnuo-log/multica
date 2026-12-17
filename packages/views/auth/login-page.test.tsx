@@ -27,6 +27,8 @@ function renderWithI18n(ui: ReactElement) {
 // Hoisted mocks
 // ---------------------------------------------------------------------------
 
+const mockPasswordLogin = vi.hoisted(() => vi.fn());
+const mockApiPasswordLogin = vi.hoisted(() => vi.fn());
 const mockSendCode = vi.hoisted(() => vi.fn());
 const mockVerifyCode = vi.hoisted(() => vi.fn());
 const mockApiListWorkspaces = vi.hoisted(() => vi.fn());
@@ -50,6 +52,7 @@ vi.mock("@multica/core/auth", () => ({
     // Zustand hook form — component may call useAuthStore(selector)
     (selector?: (s: unknown) => unknown) => {
       const state = {
+        loginWithPassword: mockPasswordLogin,
         sendCode: mockSendCode,
         verifyCode: mockVerifyCode,
         expired: mockAuthState.expired,
@@ -58,6 +61,7 @@ vi.mock("@multica/core/auth", () => ({
     },
     {
       getState: () => ({
+        loginWithPassword: mockPasswordLogin,
         sendCode: mockSendCode,
         verifyCode: mockVerifyCode,
       }),
@@ -67,6 +71,7 @@ vi.mock("@multica/core/auth", () => ({
 
 vi.mock("@multica/core/api", () => ({
   api: {
+    passwordLogin: mockApiPasswordLogin,
     listWorkspaces: mockApiListWorkspaces,
     verifyCode: mockApiVerifyCode,
     setToken: mockApiSetToken,
@@ -82,6 +87,7 @@ vi.mock("@multica/core/types", () => ({}));
 // ---------------------------------------------------------------------------
 
 import { LoginPage, validateCliCallback } from "./login-page";
+import { configStore } from "@multica/core/config";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -103,6 +109,7 @@ describe("LoginPage", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.clearAllMocks();
     mockAuthState.expired = false;
+    configStore.getState().setAuthConfig({ allowSignup: true, passwordLogin: false });
     // Default: no existing session (getMe rejects when no auth)
     mockApiGetMe.mockRejectedValue(new Error("unauthorized"));
     localStorage.clear();
@@ -115,6 +122,22 @@ describe("LoginPage", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("uses password login, keeps an invalid-password error visible, and allows retry", async () => {
+    configStore.getState().setAuthConfig({ allowSignup: false, passwordLogin: true });
+    mockPasswordLogin.mockRejectedValueOnce(new Error("invalid email or password")).mockResolvedValueOnce({ id: "user" });
+    mockApiListWorkspaces.mockResolvedValue([]);
+    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText(/email/i), "test@example.com");
+    await user.type(screen.getByLabelText(/^password$/i), "demo-password-only");
+    await user.click(screen.getByRole("button", { name: /^sign in$/i }));
+    expect(await screen.findByText("invalid email or password")).toBeInTheDocument();
+    expect(mockSendCode).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: /^sign in$/i }));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled());
+    expect(mockPasswordLogin).toHaveBeenCalledWith("test@example.com", "demo-password-only");
   });
 
   // -------------------------------------------------------------------------

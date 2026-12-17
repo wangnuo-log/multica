@@ -6,6 +6,7 @@ import {
   Blocks,
   CreditCard,
   FolderGit2,
+  GraduationCap,
   Keyboard,
   KeyRound,
   ListPlus,
@@ -43,6 +44,7 @@ import { AppearanceTab } from "./appearance-tab";
 import { TokensTab } from "./tokens-tab";
 import { WorkspaceTab } from "./workspace-tab";
 import { MembersTab } from "./members-tab";
+import { MyTrainingTab } from "./member-training-frame";
 import { CodeTab } from "./code-tab";
 import { ChannelsTab } from "./channels-tab";
 import { ConnectedAppsTab, useComposioAvailable } from "./connected-apps-tab";
@@ -80,6 +82,8 @@ export interface ExtraSettingsTab {
 }
 
 interface SettingsPageProps {
+  capabilityTagsEnabled?: boolean;
+  trainingEnabled?: boolean;
   /** Device settings supplied by the desktop platform. */
   extraDeviceTabs?: ExtraSettingsTab[];
 }
@@ -125,7 +129,11 @@ const SETTINGS_HEADER_RAIL = cn(
 const FLASH_MS = 1600;
 const ANCHOR_WAIT_MS = 1500;
 
-export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
+export function SettingsPage({
+  extraDeviceTabs = [],
+  capabilityTagsEnabled = false,
+  trainingEnabled = false,
+}: SettingsPageProps = {}) {
   const { t } = useT("settings");
   const workspace = useCurrentWorkspace();
   const workspaceName = workspace?.name ?? t(($) => $.page.workspace_fallback);
@@ -158,6 +166,10 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
           key: "personal",
           entries: [
             entry("profile", t(($) => $.page.tabs.profile), User, <AccountTab />),
+            ...(trainingEnabled && workspace?.id
+              ? [entry("training", t(($) => $.training.mine), GraduationCap,
+                  <MyTrainingTab workspaceId={workspace.id} />, { wide: true })]
+              : []),
             entry(
               "preferences",
               t(($) => $.page.tabs.preferences),
@@ -201,7 +213,8 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
             entry("workspace", t(($) => $.page.tabs.general), Settings, <WorkspaceTab />, {
               adminOnly: true,
             }),
-            entry("members", t(($) => $.page.tabs.members), Users, <MembersTab />, {
+            entry("members", t(($) => $.page.tabs.members), Users,
+              <MembersTab capabilityTagsEnabled={capabilityTagsEnabled} trainingEnabled={trainingEnabled} />, {
               adminOnly: true,
             }),
             ...(billingEnabled

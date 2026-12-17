@@ -1294,6 +1294,11 @@
       "try_again": "다시 시도하세요."
     }
   },
+  "training": {
+    "mine": "내 육성 계획",
+    "plan": "육성 계획",
+    "member_plan": "{{name}}의 육성 계획"
+  },
   "members": {
     "invite_title": "멤버 초대",
     "invite_email_placeholder": "user@company.com",

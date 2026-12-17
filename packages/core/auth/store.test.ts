@@ -33,6 +33,20 @@ function makeApi(): ApiClient {
 }
 
 describe("authStore", () => {
+  it("clears expiry after password login without persisting a bearer in cookie mode", async () => {
+    const storage = makeStorage();
+    const api = { setToken: vi.fn(), passwordLogin: vi.fn().mockResolvedValue({ token: "test-session-token", user: fakeUser }) } as unknown as ApiClient;
+    const onLogin = vi.fn();
+    const store = createAuthStore({ api, storage, cookieAuth: true, onLogin });
+    store.setState({ expired: true, status: "unauthenticated", isLoading: false });
+    await store.getState().loginWithPassword("alice@example.com", "test-password-only");
+    expect(store.getState().status).toBe("authenticated");
+    expect(store.getState().expired).toBe(false);
+    expect(storage.snapshot().multica_token).toBeUndefined();
+    expect(api.setToken).not.toHaveBeenCalled();
+    expect(onLogin).toHaveBeenCalledOnce();
+  });
+
   it("publishes a retry request instead of silently ignoring it", () => {
     const storage = makeStorage({ multica_token: "t" });
     const api = makeApi();

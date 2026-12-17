@@ -35,6 +35,10 @@ type MembershipIdentity struct {
 type SlugResolver func(ctx context.Context, slug string) (workspaceID string, err error)
 
 // PATResolver resolves a Personal Access Token to a user ID.
+type PasswordSessionValidator interface {
+	ValidatePasswordSession(context.Context, string, jwt.MapClaims) error
+}
+
 type PATResolver interface {
 	ResolveToken(ctx context.Context, token string) (userID string, ok bool)
 }
@@ -227,13 +231,14 @@ func sk(t, id string) scopeKey { return scopeKey{Type: t, ID: id} }
 // Client represents a single WebSocket connection with identity and the set
 // of scopes it is currently subscribed to.
 type Client struct {
-	hub         *Hub
-	conn        *websocket.Conn
-	send        chan []byte
-	userID      string
-	workspaceID string
-	writeMu     sync.Mutex // serializes application writes and the final removal notice
-	stopped     atomic.Bool
+	validateSession func() bool
+	hub             *Hub
+	conn            *websocket.Conn
+	send            chan []byte
+	userID          string
+	workspaceID     string
+	writeMu         sync.Mutex // serializes application writes and the final removal notice
+	stopped         atomic.Bool
 
 	// sendMu guards sendClosed so a late inbound-response or fanout send
 	// can never write to the closed send channel. closeSend flips
@@ -733,6 +738,13 @@ func authenticateToken(tokenStr string, pr PATResolver, ctx context.Context) (st
 	if !ok || strings.TrimSpace(uid) == "" {
 		return "", `{"error":"invalid claims"}`
 	}
+	if validator, ok := pr.(PasswordSessionValidator); ok {
+		if err := validator.ValidatePasswordSession(ctx, uid, claims); err != nil {
+			return "", `{"error":"session expired"}`
+		}
+	} else if auth.PasswordMode() {
+		return "", `{"error":"session expired"}`
+	}
 	email, _ := claims["email"].(string)
 	if auth.IsTemporarilyDisabledUser(uid, email) {
 		return "", `{"error":"account disabled"}`
@@ -813,6 +825,7 @@ func HandleWebSocket(hub *Hub, mc MembershipChecker, pr PATResolver, resolveSlug
 	}
 
 	var userID string
+	var sessionToken string
 	if cookie, err := r.Cookie(auth.AuthCookieName); err == nil && cookie.Value != "" {
 		uid, errMsg := authenticateToken(cookie.Value, pr, r.Context())
 		if errMsg != "" {
@@ -833,6 +846,7 @@ func HandleWebSocket(hub *Hub, mc MembershipChecker, pr PATResolver, resolveSlug
 			return
 		}
 		userID = uid
+		sessionToken = cookie.Value
 	}
 
 	conn, err := upgrader.Upgrade(w, r, nil)
@@ -875,6 +889,7 @@ func HandleWebSocket(hub *Hub, mc MembershipChecker, pr PATResolver, resolveSlug
 			return
 		}
 		userID = uid
+		sessionToken = tokenStr
 
 		if !writeWSAuthFrame(
 			conn,
@@ -903,12 +918,22 @@ func HandleWebSocket(hub *Hub, mc MembershipChecker, pr PATResolver, resolveSlug
 		"client_os", clientOS,
 	)
 
+	var validateSession func() bool
+	if _, ok := pr.(PasswordSessionValidator); ok && !strings.HasPrefix(sessionToken, "mul_") {
+		validateSession = func() bool {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_, errMsg := authenticateToken(sessionToken, pr, ctx)
+			return errMsg == ""
+		}
+	}
 	client := &Client{
-		hub:         hub,
-		conn:        conn,
-		send:        make(chan []byte, 256),
-		userID:      userID,
-		workspaceID: workspaceID,
+		validateSession: validateSession,
+		hub:             hub,
+		conn:            conn,
+		send:            make(chan []byte, 256),
+		userID:          userID,
+		workspaceID:     workspaceID,
 	}
 	hub.register <- client
 
@@ -957,6 +982,9 @@ func (c *Client) readPump() {
 				slog.Debug("websocket read error", "error", err, "user_id", c.userID, "workspace_id", c.workspaceID)
 			}
 			break
+		}
+		if c.validateSession != nil && !c.validateSession() {
+			return
 		}
 		c.handleFrame(raw)
 	}
@@ -1111,6 +1139,9 @@ func (c *Client) writePump() {
 	for {
 		select {
 		case message, ok := <-c.send:
+			if c.validateSession != nil && !c.validateSession() {
+				return
+			}
 			if !ok {
 				c.writeMu.Lock()
 				if !c.stopped.Load() {
@@ -1124,6 +1155,9 @@ func (c *Client) writePump() {
 				return
 			}
 		case <-ticker.C:
+			if c.validateSession != nil && !c.validateSession() {
+				return
+			}
 			c.writeMu.Lock()
 			if c.stopped.Load() {
 				c.writeMu.Unlock()

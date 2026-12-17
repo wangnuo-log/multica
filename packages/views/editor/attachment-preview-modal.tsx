@@ -55,6 +55,7 @@ import {
   Tablet,
   WrapText,
   X,
+  Frame,
   type IconComponent,
 } from "@multica/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
@@ -126,6 +127,7 @@ import {
 import { CodeBlockStatic } from "./code-block-static";
 import { TablePreview } from "./table-preview";
 import { StructuredTree } from "./structured-tree";
+import { SlidesPreview } from "./attachment-slides-preview";
 import {
   HTML_VIEWPORTS,
   HtmlViewportFrame,
@@ -690,6 +692,7 @@ const KIND_ICONS: Record<PreviewKind, IconComponent> = {
   html: FileCode,
   table: FileSpreadsheet,
   structured: FileCode,
+  slides: Frame,
   text: FileCode,
 };
 
@@ -1711,6 +1714,18 @@ function PreviewContent({
     );
   }
 
+  // Slide pages are fetched through the id-keyed slides proxy, so a URL-only
+  // source with no record yet cannot render either.
+  if (kind === "slides" && !state.attachmentId) {
+    return (
+      <UnsupportedFallback
+        message={t(($) => $.attachment.preview_unsupported)}
+        onDownload={onDownload}
+        downloading={downloading}
+      />
+    );
+  }
+
   const code = (text: string, language: string | undefined) => (
     <DocumentSheet width="code" onBackdropClick={onBackdropClick}>
       <CodeBlockStatic
@@ -1809,6 +1824,12 @@ function PreviewContent({
             />
           )}
         />
+      );
+    case "slides":
+      return (
+        <div className="h-full" onClick={onBackdropClick}>
+          <SlidesPreview attachmentId={state.attachmentId!} />
+        </div>
       );
     case "structured":
       return (

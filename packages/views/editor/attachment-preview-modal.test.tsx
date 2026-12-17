@@ -40,6 +40,8 @@ const {
   getAttachmentMock,
   getAttachmentForDownloadMock,
   getAttachmentBlobMock,
+  getAttachmentSlidesMock,
+  getAttachmentSlideMock,
   downloadMock,
   getBaseUrlMock,
   FakePreviewTooLargeError,
@@ -59,6 +61,9 @@ const {
   }
   return {
     getAttachmentTextContentMock: vi.fn(),
+    // Slide preview: metadata then one PNG page per request.
+    getAttachmentSlidesMock: vi.fn(),
+    getAttachmentSlideMock: vi.fn(),
     // Re-sign metadata. Rejects by default: a deployment with nothing to
     // upgrade to, so the picked URL stands.
     getAttachmentMock: vi.fn<(id: string) => Promise<Attachment>>(() => Promise.reject(new Error("no re-sign"))),
@@ -79,6 +84,8 @@ vi.mock("@multica/core/api", () => ({
     getAttachment: getAttachmentMock,
     getAttachmentForDownload: getAttachmentForDownloadMock,
     getAttachmentBlob: getAttachmentBlobMock,
+    getAttachmentSlides: getAttachmentSlidesMock,
+    getAttachmentSlide: getAttachmentSlideMock,
     getBaseUrl: getBaseUrlMock,
   },
   PreviewTooLargeError: FakePreviewTooLargeError,
@@ -131,10 +138,10 @@ vi.mock("./readonly-content", () => ({
 
 vi.mock("../i18n", () => ({
   useT: () => ({
-    t: (sel: (s: Record<string, Record<string, string>>) => string) =>
-      sel({
-        image: {
-          download: "Download",
+    // Interpolates like the real useT so parameterized keys render values.
+    t: (sel: (s: Record<string, Record<string, string>>) => string, params?: Record<string, string | number>) => {
+      const s = sel({
+        image: {          download: "Download",
           copy_image: "Copy image",
           image_copied: "Image copied",
           copy_image_failed: "Couldn't copy image",
@@ -177,11 +184,23 @@ vi.mock("../i18n", () => ({
           table_empty: "No rows",
           table_rows: "rows",
           table_columns: "columns",
+          slides_note: "Slides are rendered statically on the server.",
+          slides_page: "Page {{page}} / {{count}}",
+          slides_alt: "Slide {{page}}",
+          preview_retry: "Retry",
+          previous: "Previous",
+          next: "Next",
           address: "Address",
           address_hint: "?query",
           reload: "Reload",
         },
-      }),
+      });
+      if (!params) return s;
+      if (s === undefined) return s;
+      return s.replace(/\{\{(\w+)\}\}/g, (_, k) =>
+        params[k] === undefined ? `{{${k}}}` : String(params[k]),
+      );
+    },
   }),
 }));
 
@@ -319,6 +338,24 @@ describe("AttachmentPreviewModal — dispatch", () => {
     await waitFor(() => {
       expect(document.querySelector("video")?.getAttribute("src")).toBe(att.download_url);
     });
+  });
+
+  it("renders the slide pager for a pptx attachment and pages through it", async () => {
+    const att = makeAttachment({ filename: "deck.pptx", content_type: "application/octet-stream" });
+    getAttachmentSlidesMock.mockResolvedValueOnce({
+      pageCount: 2,
+      sourceSha256: "a".repeat(64),
+    });
+    getAttachmentSlideMock
+      .mockResolvedValueOnce(new Blob([new Uint8Array([1])], { type: "image/png" }))
+      .mockResolvedValueOnce(new Blob([new Uint8Array([2])], { type: "image/png" }));
+    render(<AttachmentPreviewModal source={{ kind: "full", attachment: att }} open onClose={() => {}} />);
+    expect(await screen.findByText("Page 1 / 2")).toBeTruthy();
+    expect(getAttachmentSlideMock).toHaveBeenCalledWith("att-1", "a".repeat(64), 1, expect.anything());
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(await screen.findByText("Page 2 / 2")).toBeTruthy();
+    const img = screen.getByRole("img", { name: "Slide 2" });
+    expect(img.getAttribute("src")).toMatch(/^blob:/);
   });
 
   it("renders an <audio> for audio/* content types", async () => {

@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import type { CommandBarContext } from "@multica/core/command-bar";
 import { useFeatureEnabled } from "@multica/core/config";
 import { DOCS_V1_FLAG } from "@multica/core/feature-flags";
-import { WORKSPACE_PAGES, type WorkspacePageKey } from "@multica/core/paths";
+import { WORKSPACE_PAGES, usesPiWorkspacePages, useWorkspaceSlug, type WorkspacePageKey } from "@multica/core/paths";
 import { partitionAggregatedSearchResults } from "@multica/core/search/cancelled-rank";
 import type { SearchDocResult, SearchIssueResult, SearchProjectResult } from "@multica/core/types";
 import { useT } from "../i18n";
@@ -46,6 +46,10 @@ const PAGE_KEYWORDS: Record<WorkspacePageKey, string[]> = {
   usage: ["usage", "analytics", "stats", "metrics", "统计", "分析", "用量"],
   runtimes: ["runtimes", "environments", "machines", "运行时"],
   docs: ["docs", "knowledge", "知识库"],
+  board: ["board", "dashboard", "invoices", "看板", "发票", "报销"],
+  achievements: ["achievements", "outputs", "成果", "论文", "专利"],
+  knowledgeGraph: ["graph", "wiki", "知识图谱", "关键词"],
+  calendar: ["calendar", "meetings", "deadlines", "日历", "会议", "截止"],
   skills: ["skills", "library", "技能"],
   settings: ["settings", "config", "preferences", "设置", "配置"],
 };
@@ -190,14 +194,16 @@ export function useRootModel(
   const objects = useObjectSearch(scope === "issues" || scope === "commands" ? "" : q, active);
   const recent = useRecentItems(active && !rawQuery.trim());
 
+  const piPages = usesPiWorkspacePages(useWorkspaceSlug());
   const navPages = useMemo<NavPage[]>(
     () =>
-      NAV_PAGE_KEYS.filter((key) => key !== "docs" || docsEnabled).map((key) => ({
+      NAV_PAGE_KEYS.filter((key) => (key !== "docs" || docsEnabled) &&
+        (piPages || (key !== "achievements" && key !== "knowledgeGraph"))).map((key) => ({
         key,
         label: tNav(($) => $.nav[WORKSPACE_PAGES[key].navKey]),
         keywords: PAGE_KEYWORDS[key],
       })),
-    [docsEnabled, tNav],
+    [docsEnabled, piPages, tNav],
   );
 
   return useMemo<RootModel>(() => {

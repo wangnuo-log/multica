@@ -19,6 +19,8 @@ import {
   InputOTPGroup,
   InputOTPSlot,
 } from "@multica/ui/components/ui/input-otp";
+import { useConfigStore } from "@multica/core/config";
+import { PasswordInput } from "./password-input";
 import { useAuthStore } from "@multica/core/auth";
 import { workspaceKeys } from "@multica/core/workspace/queries";
 import { api } from "@multica/core/api";
@@ -80,11 +82,13 @@ export function validateCliCallback(cliCallback: string): boolean {
     const cbUrl = new URL(cliCallback);
     if (cbUrl.protocol !== "http:") return false;
     const h = cbUrl.hostname;
+    if (cbUrl.username || cbUrl.password || cbUrl.hash) return false;
     if (h === "localhost" || h === "127.0.0.1") return true;
-    // Allow RFC 1918 private IPs: 10.x.x.x, 172.16-31.x.x, 192.168.x.x
-    if (/^10\./.test(h)) return true;
-    if (/^172\.(1[6-9]|2\d|3[01])\./.test(h)) return true;
-    if (/^192\.168\./.test(h)) return true;
+    // Require a numeric IPv4 address; private-looking DNS names are external.
+    const octets = h.split(".");
+    if (octets.length !== 4 || octets.some((part) => !/^\d{1,3}$/.test(part) || Number(part) > 255)) return false;
+    const [first, second] = octets.map(Number);
+    if (first === 10 || (first === 172 && second! >= 16 && second! <= 31) || (first === 192 && second === 168)) return true;
     return false;
   } catch {
     return false;
@@ -104,6 +108,8 @@ export function LoginPage({
 }: LoginPageProps) {
   const { t } = useT("auth");
   const qc = useQueryClient();
+  const passwordLogin = useConfigStore((s) => s.passwordLogin);
+  const [password, setPassword] = useState("");
   const [step, setStep] = useState<"email" | "code" | "cli_confirm">("email");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
@@ -178,6 +184,22 @@ export function LoginPage({
       setLoading(true);
       setError("");
       try {
+        if (passwordLogin) {
+          if (cliCallback) {
+            const { token } = await api.passwordLogin(email, password);
+            setPassword("");
+            onTokenObtained?.();
+            redirectToCliCallback(cliCallback.url, token, cliCallback.state);
+            return;
+          }
+          await useAuthStore.getState().loginWithPassword(email, password);
+          setPassword("");
+          const wsList = await api.listWorkspaces();
+          qc.setQueryData(workspaceKeys.list(), wsList);
+          onTokenObtained?.();
+          onSuccess();
+          return;
+        }
         await useAuthStore.getState().sendCode(email);
         setStep("code");
         setCode("");
@@ -192,7 +214,7 @@ export function LoginPage({
         setLoading(false);
       }
     },
-    [email, t],
+    [email, password, passwordLogin, cliCallback, onSuccess, onTokenObtained, qc, t],
   );
 
   const handleVerify = useCallback(
@@ -416,7 +438,7 @@ export function LoginPage({
             {t(($) => $.signin.title)}
           </CardTitle>
           <CardDescription>
-            {t(($) => $.signin.description)}
+            {passwordLogin ? t(($) => $.password.description) : t(($) => $.signin.description)}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -433,6 +455,8 @@ export function LoginPage({
               <Input
                 id="login-email"
                 type="email"
+                name="email"
+                autoComplete="username"
                 placeholder={t(($) => $.common.email_placeholder)}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -440,9 +464,13 @@ export function LoginPage({
                 required
               />
             </div>
-            {error && (
-              <p className="text-body text-destructive">{error}</p>
-            )}
+            {passwordLogin && <div className="space-y-2">
+              <Label htmlFor="login-password">{t(($) => $.password.label)}</Label>
+              <PasswordInput id="login-password" name="password" autoComplete="current-password" value={password}
+                onChange={(e) => setPassword(e.target.value)} required disabled={loading} />
+              <p className="text-caption text-muted-foreground">{t(($) => $.password.recovery)}</p>
+            </div>}
+            {error && <p role="alert" className="text-body text-destructive">{error}</p>}
           </form>
         </CardContent>
         <CardFooter className="flex flex-col gap-3">
@@ -451,13 +479,13 @@ export function LoginPage({
             form="login-form"
             className="w-full"
             size="lg"
-            disabled={!email || loading}
+            disabled={!email || (passwordLogin && !password) || loading}
           >
             {loading
-              ? t(($) => $.signin.sending)
-              : t(($) => $.signin.continue)}
+              ? (passwordLogin ? t(($) => $.password.signing_in) : t(($) => $.signin.sending))
+              : (passwordLogin ? t(($) => $.password.sign_in) : t(($) => $.signin.continue))}
           </Button>
-          {(google || onGoogleLogin) && (
+          {!passwordLogin && (google || onGoogleLogin) && (
             <Button
               type="button"
               variant="outline"

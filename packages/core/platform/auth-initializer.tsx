@@ -70,6 +70,7 @@ export function AuthInitializer({
           });
         }
         configStore.getState().setAuthConfig({
+          passwordLogin: cfg.password_login === true,
           allowSignup: cfg.allow_signup,
           googleClientId: cfg.google_client_id,
           // Old servers omit this field — treat that as "creation allowed"

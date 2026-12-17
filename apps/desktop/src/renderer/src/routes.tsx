@@ -1,4 +1,5 @@
 import { DocsHomePage } from "@multica/views/docs";
+import { InvoiceBoardPage, KnowledgeGraphPage, PersonalCalendarPage, AchievementsPage } from "@multica/views/board";
 import { DocRoute, DocHistoryRoute, DocFolderRoute } from "./pages/doc-pages";
 import { useEffect, useLayoutEffect } from "react";
 import { createMemoryRouter, Outlet, useLocation, useMatches } from "react-router-dom";
@@ -271,6 +272,10 @@ export const appRoutes: RouteObject[] = [
             element: <DashboardPage />,
             handle: { title: "Usage" },
           },
+          { path: "board", element: <InvoiceBoardPage />, handle: { title: "Board" } },
+          { path: "achievements", element: <AchievementsPage />, handle: { title: "Achievements" } },
+          { path: "knowledge-graph", element: <KnowledgeGraphPage />, handle: { title: "Knowledge Graph" } },
+          { path: "calendar", element: <PersonalCalendarPage />, handle: { title: "Calendar" } },
           {
             path: "settings",
             element: <DesktopSettingsRoute />,

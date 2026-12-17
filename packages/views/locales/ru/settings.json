@@ -1595,6 +1595,11 @@
       "runtime_count_many": "{{count}} сред выполнения"
     }
   },
+  "training": {
+    "mine": "Моё обучение",
+    "plan": "План обучения",
+    "member_plan": "План обучения для {{name}}"
+  },
   "members": {
     "invite_title": "Пригласить участника",
     "invite_email_placeholder": "user@company.com",

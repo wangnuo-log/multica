@@ -38,6 +38,11 @@ describe("resolvePostAuthDestination", () => {
     );
   });
 
+  it("lands on tasks when signing in to the PI workspace", () => {
+    expect(resolvePostAuthDestination([makeWs("workspace")], true))
+      .toBe(paths.workspace("workspace").issues());
+  });
+
   it("onboarded + no workspace → /workspaces/new", () => {
     // Already-onboarded user without any workspace — usually a returning
     // user whose last workspace got deleted or who left it. They skip

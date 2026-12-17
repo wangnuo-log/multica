@@ -17,6 +17,7 @@ import type { InboxItem } from "@multica/core/types";
 
 const state = vi.hoisted(() => ({
   pathname: "/acme/issues",
+  slug: "acme",
   search: "",
   inboxItems: undefined as InboxItem[] | undefined,
   appForeground: true,
@@ -59,8 +60,8 @@ vi.mock("@multica/core/paths", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@multica/core/paths")>();
   return {
     ...actual,
-    useCurrentWorkspace: () => ({ id: "ws-1", name: "Acme", slug: "acme" }),
-    useWorkspacePaths: () => actual.paths.workspace("acme"),
+    useCurrentWorkspace: () => ({ id: "ws-1", name: "Acme", slug: state.slug }),
+    useWorkspacePaths: () => actual.paths.workspace(state.slug),
   };
 });
 vi.mock("@multica/core/inbox/queries", async (importOriginal) => {
@@ -139,6 +140,7 @@ const countBadge = (href: string) => link(href)?.querySelector("number-flow-reac
 
 beforeEach(() => {
   state.pathname = "/acme/issues";
+  state.slug = "acme";
   state.search = "";
   state.inboxItems = undefined;
   state.appForeground = true;
@@ -168,23 +170,48 @@ describe("AppRail global actions", () => {
 describe("AppRail order", () => {
   it("lists the spaces in the default order", () => {
     renderRail();
-    expect(railOrder()).toEqual(["work", "docs", "team", "chat", "autopilots"]);
+    expect(railOrder()).toEqual([
+      "work",
+      "board",
+      "calendar",
+      "docs",
+      "team",
+      "chat",
+      "autopilots",
+    ]);
   });
 
   it("follows the saved order", () => {
-    const order = ["chat", "work", "docs", "team", "autopilots"] as const;
+    const order = [
+      "chat",
+      "work",
+      "board",
+      "calendar",
+      "docs",
+      "team",
+      "autopilots",
+    ] as const;
     useRailOrderStore.getState().setOrder(order);
     renderRail();
     expect(railOrder()).toEqual(order);
   });
 
   it("leaves Docs out while docs_v1 is off, keeping its saved place", () => {
-    const order = ["chat", "docs", "work", "team", "autopilots"] as const;
+    const order = [
+      "chat",
+      "docs",
+      "work",
+      "board",
+      "calendar",
+      "team",
+      "autopilots",
+    ] as const;
     useRailOrderStore.getState().setOrder(order);
     configStore.getState().setFeatureFlags({});
     renderRail();
-    expect(railOrder()).toEqual(["chat", "work", "team", "autopilots"]);
-    expect(useRailOrderStore.getState().order).toEqual(order);
+    expect(railOrder()).toEqual(["chat", "work", "board", "calendar", "team", "autopilots"]);
+    expect(useRailOrderStore.getState().order?.filter((id) =>
+      id !== "achievements" && id !== "knowledge-graph")).toEqual(order);
   });
 
   // dnd-kit stops the release's click at the document without cancelling
@@ -215,6 +242,31 @@ describe("AppRail spaces", () => {
     // Projects belong to the work space, which links to Issues.
     expect(link("/acme/issues")).toHaveAttribute("aria-current", "page");
     expect(link("/acme/agents")).not.toHaveAttribute("aria-current");
+  });
+
+  it("labels the existing board entry Reimbursements", () => {
+    renderRail();
+    expect(screen.getByRole("link", { name: "Reimbursements" })).toHaveAttribute("href", "/acme/board");
+  });
+
+  it("links the calendar separately and highlights it on the calendar route", () => {
+    state.pathname = "/acme/calendar";
+    renderRail();
+
+    expect(link("/acme/calendar")).toHaveAttribute("aria-current", "page");
+    expect(link("/acme/board")).not.toHaveAttribute("aria-current");
+  });
+
+  it("keeps project progress inside the workbench and shows the knowledge graph entry", () => {
+    state.slug = "workspace";
+    state.pathname = "/workspace/knowledge-graph";
+    renderRail();
+
+    expect(link("/workspace/team-home")).toBeNull();
+    expect(link("/workspace/achievements")).toBeNull();
+    expect(link("/workspace/calendar")).toBeTruthy();
+    expect(link("/workspace/knowledge-graph")).toHaveAttribute("aria-current", "page");
+    expect(link("/workspace/board")).not.toHaveAttribute("aria-current");
   });
 
   it("has no Inbox space: the full Inbox lights Work", () => {

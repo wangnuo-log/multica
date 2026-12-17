@@ -83,3 +83,7 @@ __pycache__/
 perf-report/
 # The production example is a tracked template; `.env*` above would hide it.
 !apps/mobile/.env.production.example
+
+# Local password build artifacts and operator-only files
+.font-cache/
+.password-build/

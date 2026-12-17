@@ -3,6 +3,10 @@ title: 로그인과 가입
 description: 이메일 인증 코드, Google 로그인, 신규 사용자 가입 범위를 설정합니다.
 ---
 
+## 이 로컬 빌드의 비밀번호 로그인
+
+이 사용자 지정 빌드는 `MULTICA_PASSWORD_LOGIN=true`를 지원하며 이메일 코드와 Google 로그인을 이메일 및 비밀번호로 대체합니다. 기존 사용자 ID, 워크스페이스 및 개인 토큰은 유지됩니다. 마이그레이션 적용 후 고정 코드를 끄고 본인의 개인 토큰과 보호된 표준 입력을 사용해 `multica auth password-init`를 실행합니다. `MULTICA_PASSWORD_BOOTSTRAP_EMAIL`로 기존 계정을 지정합니다. 초기화는 기존 비밀번호를 덮어쓰지 않습니다. 비밀번호는 계정 설정에서 변경합니다. 수정하지 않은 공식 v0.11.1에는 포함되지 않습니다.
+
 import { Callout } from "fumadocs-ui/components/callout";
 import { Step, Steps } from "fumadocs-ui/components/steps";
 

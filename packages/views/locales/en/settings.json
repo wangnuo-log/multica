@@ -1566,6 +1566,11 @@
       "try_again": "Please try again."
     }
   },
+  "training": {
+    "mine": "My training",
+    "plan": "Training plan",
+    "member_plan": "Training plan for {{name}}"
+  },
   "members": {
     "invite_title": "Invite member",
     "invite_email_placeholder": "user@company.com",

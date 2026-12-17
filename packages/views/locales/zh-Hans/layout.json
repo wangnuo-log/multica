@@ -13,6 +13,10 @@
     "skills": "Skills",
     "settings": "设置",
     "views": "视图",
+    "board": "报销",
+    "achievements": "项目进度",
+    "knowledge_graph": "知识图谱",
+    "calendar": "工作台",
     "docs": "知识库"
   },
   "tab": {
@@ -104,6 +108,10 @@
     "team": "团队",
     "chat": "聊天",
     "autopilots": "自动化",
+    "board": "报销",
+    "achievements": "项目进度",
+    "knowledge_graph": "知识图谱",
+    "calendar": "工作台",
     "switch_workspace": "切换工作区",
     "pin_workspace": "置顶工作区",
     "unpin_workspace": "取消置顶",

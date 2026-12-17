@@ -13,6 +13,10 @@
     "skills": "Навыки",
     "settings": "Настройки",
     "views": "Представления",
+    "board": "Возмещение расходов",
+    "achievements": "Достижения",
+    "knowledge_graph": "Граф знаний",
+    "calendar": "Календарь",
     "docs": "Документы"
   },
   "tab": {
@@ -75,6 +79,10 @@
     "team": "Команда",
     "chat": "Чат",
     "autopilots": "Авто",
+    "board": "Возмещение расходов",
+    "achievements": "Достижения",
+    "knowledge_graph": "Граф знаний",
+    "calendar": "Календарь",
     "switch_workspace": "Сменить рабочее пространство",
     "open_in_new_window": "Открыть в новом окне",
     "open_in_new_window_click": "Нажмите",

@@ -1,0 +1,48 @@
+"use client";
+
+import { useWorkspaceSlug } from "@multica/core/paths";
+import { useT } from "../../i18n";
+
+/**
+ * The invoice board is a self-contained dashboard the platform serves on its
+ * own `/docs` passthrough. This page is only a same-origin frame around it, so
+ * the dashboard keeps its own refresh behaviour and the app shell — rail and
+ * workspace switcher — stays mounted around it.
+ */
+function DashboardFrame({ src, title }: { src: string; title: string }) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <iframe
+        src={src}
+        title={title}
+        className="min-h-0 w-full flex-1 border-0"
+      />
+    </div>
+  );
+}
+
+export function InvoiceBoardPage() {
+  const { t } = useT("layout");
+  return <DashboardFrame src="/docs" title={t(($) => $.nav.board)} />;
+}
+
+export function PersonalCalendarPage() {
+  const { t } = useT("layout");
+  return <DashboardFrame src="/docs/calendar" title={t(($) => $.nav.calendar)} />;
+}
+
+function WorkspaceDashboardFrame({ src, title }: { src: string; title: string }) {
+  const slug = useWorkspaceSlug();
+  const url = slug ? src + "?workspace=" + encodeURIComponent(slug) : src;
+  return <DashboardFrame src={url} title={title} />;
+}
+
+export function AchievementsPage() {
+  const { t } = useT("layout");
+  return <WorkspaceDashboardFrame src="/docs/achievements" title={t(($) => $.nav.achievements)} />;
+}
+
+export function KnowledgeGraphPage() {
+  const { t } = useT("layout");
+  return <WorkspaceDashboardFrame src="/docs/graph" title={t(($) => $.nav.knowledge_graph)} />;
+}

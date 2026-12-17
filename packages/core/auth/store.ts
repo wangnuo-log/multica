@@ -39,6 +39,7 @@ export interface AuthState {
   expired: boolean;
 
   retryAuthentication: () => void;
+  loginWithPassword: (email: string, password: string) => Promise<User>;
   sendCode: (email: string) => Promise<void>;
   verifyCode: (email: string, code: string) => Promise<User>;
   loginWithGoogle: (code: string, redirectUri: string) => Promise<User>;
@@ -66,6 +67,14 @@ export function createAuthStore(options: AuthStoreOptions) {
         status: "authenticating",
         retryGeneration: state.retryGeneration + 1,
       }));
+    },
+
+    loginWithPassword: async (email: string, password: string) => {
+      const { token, user } = await api.passwordLogin(email, password);
+      if (!cookieAuth) { storage.setItem("multica_token", token); api.setToken(token); }
+      onLogin?.();
+      set({ user, isLoading: false, status: "authenticated", expired: false });
+      return user;
     },
 
     sendCode: async (email: string) => {

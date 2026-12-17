@@ -20,6 +20,10 @@ describe("getPreviewKind", () => {
   const cases: Array<[string, string, PreviewKind | null]> = [
     // Media types — typed correctly server-side
     ["application/pdf", "manual.pdf", "pdf"],
+    // PPTX — slides dispatch from the extension alone
+    ["application/octet-stream", "report.pptx", "slides"],
+    ["application/vnd.openxmlformats-officedocument.presentationml.presentation", "report.pptx", "slides"],
+    ["application/octet-stream", "report.ppt", null],
     ["video/mp4", "clip.mp4", "video"],
     ["audio/mpeg", "note.mp3", "audio"],
 

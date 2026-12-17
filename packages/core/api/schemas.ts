@@ -1047,6 +1047,7 @@ export interface AppConfigResponse {
   // publicly fetchable and must not be used as native media sources
   // (MUL-3254). Older servers omit the field; treat that as false.
   cdn_signed?: boolean;
+  password_login?: boolean;
   allow_signup: boolean;
   google_client_id?: string;
   posthog_key?: string;
@@ -1359,6 +1360,7 @@ export const AppConfigSchema = z.object({
   cdn_domain: z.string().default(""),
   attachment_public_url: OptionalStringSchema,
   cdn_signed: BooleanWithDefaultSchema(false),
+  password_login: BooleanWithDefaultSchema(false).optional(),
   allow_signup: BooleanWithDefaultSchema(true),
   google_client_id: OptionalStringSchema,
   posthog_key: OptionalStringSchema,

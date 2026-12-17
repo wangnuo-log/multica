@@ -24,6 +24,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/connectedapps"
 	"github.com/multica-ai/multica/server/internal/daemonws"
 	"github.com/multica-ai/multica/server/internal/dbreader"
+	"github.com/multica-ai/multica/server/internal/documentpreview"
 	"github.com/multica-ai/multica/server/internal/entitlement"
 	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/inbox"
@@ -71,6 +72,10 @@ type dbExecutor interface {
 }
 
 type Config struct {
+	// DocumentRendererURL points at the operator-run local Gotenberg service
+	// that renders PPTX attachments to slide images. Empty disables slide
+	// previews; the client never chooses this URL.
+	DocumentRendererURL string
 	AllowSignup         bool
 	AllowedEmails       []string
 	AllowedEmailDomains []string
@@ -267,7 +272,11 @@ type Handler struct {
 	LivenessStore      LivenessStore
 	HeartbeatScheduler HeartbeatScheduler
 	Storage            storage.Storage
-	CFSigner           *auth.CloudFrontSigner
+	// DocumentRenderer turns PPTX attachments into slide PNGs via the local
+	// Gotenberg service. Nil URL (empty config) makes slide previews report
+	// unavailable instead of rendering.
+	DocumentRenderer    *documentpreview.Renderer
+	CFSigner            *auth.CloudFrontSigner
 	Analytics          analytics.Client
 	// DaemonPendingWork pushes "heartbeat now" hints for queued
 	// heartbeat-carried requests (MUL-5444). Optional: when nil,
@@ -527,6 +536,7 @@ func New(queries *db.Queries, txStarter txStarter, hub *realtime.Hub, bus *event
 	// a disabled client, which turns the feature off rather than failing.
 	taskSvc.QuickActions = llmClient
 	h := &Handler{
+		DocumentRenderer:             documentpreview.New(cfg.DocumentRendererURL),
 		Queries:                      queries,
 		ReadSelector:                 dbreader.NewPrimaryOnly(queries),
 		DB:                           executor,

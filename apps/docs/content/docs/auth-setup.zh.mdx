@@ -3,6 +3,10 @@ title: 登录与注册
 description: 配置邮箱验证码、Google 登录和新用户注册范围。
 ---
 
+## 此本地构建的可选密码登录
+
+此自部署定制构建支持 `MULTICA_PASSWORD_LOGIN=true`，使用邮箱和密码替代验证码与 Google 登录，保留原有用户 ID、工作区和个人令牌。先应用密码迁移、关闭固定验证码，再通过 `multica auth password-init` 使用本人已有的个人令牌和受保护的标准输入初始化密码。服务端以 `MULTICA_PASSWORD_BOOTSTRAP_EMAIL` 指定可初始化的既有账号；初始化不能覆盖已有密码。密码可在账号设置中修改。未修改的官方 v0.11.1 不包含此选项。
+
 import { Callout } from "fumadocs-ui/components/callout";
 import { Step, Steps } from "fumadocs-ui/components/steps";
 

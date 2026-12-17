@@ -40,8 +40,12 @@ const allowedDevOrigins = process.env.CORS_ALLOWED_ORIGINS
 
 const nextConfig: NextConfig = {
   ...(process.env.STANDALONE === "true" ? { output: "standalone" as const } : {}),
+  ...(process.env.WEB_BUILD_LOW_MEMORY === "1" && process.env.WEB_BUILD_TYPECHECKED === "1"
+    ? { typescript: { ignoreBuildErrors: true } }
+    : {}),
   transpilePackages: ["@multica/core", "@multica/ui", "@multica/views", "@multica/ee"],
   experimental: {
+    ...(process.env.WEB_BUILD_LOW_MEMORY === "1" ? { cpus: 1, webpackBuildWorker: true, webpackMemoryOptimizations: true } : {}),
     // Workspace pages are client components over TanStack Query, so a route's
     // RSC payload is the same on every visit. Reusing a visited or prefetched
     // one for 30s lets a click (an Inbox notification, back to an issue just

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -173,6 +174,20 @@ func isSixDigitCode(code string) bool {
 }
 
 func (h *Handler) issueJWT(user db.User) (string, error) {
+	version := int64(0)
+	if auth.PasswordMode() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		c, err := auth.PasswordCredentialForUser(ctx, h.DB, uuidToString(user.ID))
+		if err != nil {
+			return "", err
+		}
+		version = c.Version
+	}
+	return h.issuePasswordJWT(user, version)
+}
+
+func (h *Handler) issuePasswordJWT(user db.User, version int64) (string, error) {
 	if auth.IsTemporarilyDisabledUser(uuidToString(user.ID), user.Email) {
 		return "", auth.ErrTemporarilyDisabledUser
 	}
@@ -186,6 +201,7 @@ func (h *Handler) issueJWT(user db.User) (string, error) {
 		return "", err
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"pwd_v": version,
 		"sub":   uuidToString(user.ID),
 		"email": user.Email,
 		"name":  user.Name,
@@ -201,6 +217,9 @@ func (h *Handler) issueJWT(user db.User) (string, error) {
 // event fires on that edge, covering both the verification-code and Google
 // OAuth entry points.
 func (h *Handler) findOrCreateUser(ctx context.Context, email string) (user db.User, isNew bool, err error) {
+	if auth.PasswordMode() {
+		return db.User{}, false, ErrSignupProhibited
+	}
 	if auth.IsTemporarilyDisabledUserEmail(email) {
 		return db.User{}, false, auth.ErrTemporarilyDisabledUser
 	}
@@ -318,6 +337,9 @@ func contains(slice []string, s string) bool {
 }
 
 func (h *Handler) SendCode(w http.ResponseWriter, r *http.Request) {
+	if h.rejectLegacyPasswordLogin(w) {
+		return
+	}
 	var req SendCodeRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -410,6 +432,9 @@ func (h *Handler) SendCode(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) VerifyCode(w http.ResponseWriter, r *http.Request) {
+	if h.rejectLegacyPasswordLogin(w) {
+		return
+	}
 	var req VerifyCodeRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -569,6 +594,9 @@ func (h *Handler) googleHTTPClient() *http.Client {
 }
 
 func (h *Handler) GoogleLogin(w http.ResponseWriter, r *http.Request) {
+	if h.rejectLegacyPasswordLogin(w) {
+		return
+	}
 	var req GoogleLoginRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -769,6 +797,11 @@ func (h *Handler) IssueCliToken(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "this endpoint is only available to human actors")
 		return
 	}
+	if auth.PasswordMode() {
+		if _, ok := h.passwordSession(w, r, false); !ok {
+			return
+		}
+	}
 	userID, ok := requireUserID(w, r)
 	if !ok {
 		return
@@ -780,7 +813,19 @@ func (h *Handler) IssueCliToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tokenString, err := h.issueJWT(user)
+	var tokenString string
+	if auth.PasswordMode() {
+		// Bind the handoff to the validated incoming session version. A concurrent
+		// password reset must not refresh an old session into the new version.
+		version, parseErr := strconv.ParseInt(r.Header.Get("X-Password-Version"), 10, 64)
+		if parseErr != nil {
+			writeError(w, 401, "password login required")
+			return
+		}
+		tokenString, err = h.issuePasswordJWT(user, version)
+	} else {
+		tokenString, err = h.issueJWT(user)
+	}
 	if err != nil {
 		if errors.Is(err, auth.ErrTemporarilyDisabledUser) {
 			writeError(w, http.StatusForbidden, auth.TemporarilyDisabledUserError)

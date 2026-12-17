@@ -7,12 +7,14 @@ import (
 	"strings"
 
 	"github.com/multica-ai/multica/server/internal/analytics"
+	"github.com/multica-ai/multica/server/internal/auth"
 	"github.com/multica-ai/multica/server/internal/featureflags"
 	"github.com/multica-ai/multica/server/internal/storage"
 )
 
 type AppConfig struct {
-	CdnDomain string `json:"cdn_domain"`
+	PasswordLogin bool   `json:"password_login,omitempty"`
+	CdnDomain     string `json:"cdn_domain"`
 	// The origin used for durable private-attachment Markdown links. Clients
 	// use it only to recognize links belonging to this deployment.
 	AttachmentPublicURL string `json:"attachment_public_url,omitempty"`
@@ -140,6 +142,11 @@ func (h *Handler) GetConfig(w http.ResponseWriter, r *http.Request) {
 		AllowSignup:                        os.Getenv("ALLOW_SIGNUP") != "false",
 		GoogleClientID:                     os.Getenv("GOOGLE_CLIENT_ID"),
 		WorkspaceCreationDisabled:          os.Getenv("DISABLE_WORKSPACE_CREATION") == "true",
+	}
+	if auth.PasswordMode() {
+		config.PasswordLogin = true
+		config.AllowSignup = false
+		config.GoogleClientID = ""
 	}
 	if h.Storage != nil {
 		config.CdnDomain = h.Storage.CdnDomain()

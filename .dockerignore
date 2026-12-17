@@ -48,3 +48,5 @@ coverage
 /.github/
 /deploy/
 /scripts/
+
+.password-build

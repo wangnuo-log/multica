@@ -1,0 +1,441 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>项目进度 · 工作台</title></head><body>
+<main class="wb"><!--WORKBENCH_HEADER-->
+<div id="pi-gantt-preview">
+  <section class="pg-overview" aria-label="全局排期">
+  <div class="pg-toolbar">
+    <form class="pg-range" action="/docs/projects">
+      <input name="month" type="month" aria-label="起始月份" required>
+      <input name="mine" type="hidden"><input name="project" type="hidden">
+      <button class="pg-mode">查看</button> <span id="period"></span>
+    </form>
+    <select class="pg-mode" aria-label="展示方式">
+      <option value="overview">项目总览</option>
+      <option value="phase">阶段视图</option>
+      <option value="task">任务视图</option>
+      <option value="risk">风险视图</option>
+    </select>
+    <details class="pg-picker">
+      <summary id="pg-count" aria-live="polite">显示项目</summary>
+      <fieldset><legend>显示项目</legend><div class="pg-options"></div><button type="button" class="pg-all">恢复全部</button></fieldset>
+    </details>
+  </div>
+  <div class="pg-grid pg-grid-head" aria-hidden="true">
+    <div class="pg-info-head">项目 / 当前进展</div>
+    <div class="pg-scale"></div>
+  </div>
+  <div class="pg-projects" aria-label="项目甘特图"></div>
+  <p class="pg-empty" hidden>当前没有选中项目。打开「显示项目」可重新勾选。</p>
+  <footer class="pg-legend" aria-label="图例">
+    <span><i class="pg-chip pg-done"></i>已完成</span><span><i class="pg-chip pg-active"></i>进行中</span>
+    <span><i class="pg-chip pg-planned"></i>已安排</span><span><i class="pg-chip pg-risk"></i>逾期</span>
+    <span><i class="pg-diamond"></i>关键节点或截止日</span><span><i class="pg-chip pg-blocked"></i>阻塞</span>
+  </footer>
+  </section>
+  <dialog aria-labelledby="pg-subject">
+    <form method="dialog"><button aria-label="关闭详情">关闭 ×</button></form>
+    <div class="pg-body"></div>
+  </dialog>
+</div>
+</main>
+<style>
+  #pi-gantt-preview {color-scheme:light dark; --paper:light-dark(#fff,#14211e); --soft:light-dark(#f3f7f5,#1c2b26); --ink:light-dark(#18342d,#eef6f2); --muted:light-dark(#4e6961,#a4bfb5); --line:light-dark(#d7e5df,#31483f); --grid:light-dark(#e1ebe6,#263d34); --today:light-dark(#a04f18,#f1aa76); --horizon:16.9643%; max-width:100%; color:var(--ink); background:var(--paper); border:1px solid var(--line); border-radius:15px; font:14px/1.45 system-ui,sans-serif; }
+  #pi-gantt-preview *,#pi-gantt-preview *::before,#pi-gantt-preview *::after {box-sizing:border-box;}
+  #pi-gantt-preview h2,#pi-gantt-preview p {margin:0;}
+  #pi-gantt-preview button,#pi-gantt-preview summary {font:inherit; color:inherit; cursor:pointer;}
+  #pi-gantt-preview button:focus-visible,#pi-gantt-preview summary:focus-visible,#pi-gantt-preview input:focus-visible {outline:2px solid var(--today); outline-offset:2px;}
+  #pi-gantt-preview .pg-toolbar {display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding:16px 20px;}
+  #pi-gantt-preview .pg-context,#pi-gantt-preview .pg-demo,#pi-gantt-preview .pg-range span {color:var(--muted); font-size:12px;}
+  #pi-gantt-preview .pg-toolbar {padding-top:10px; padding-bottom:10px;}
+  #pi-gantt-preview .pg-range {font-weight:600;}
+  #pi-gantt-preview .pg-picker {position:relative;}
+  #pi-gantt-preview .pg-picker summary,#pi-gantt-preview .pg-all {background:var(--paper); border:1px solid var(--line); border-radius:7px; padding:6px 9px;}
+  #pi-gantt-preview .pg-picker fieldset {position:absolute; z-index:5; right:0; top:100%; min-width:185px; margin:4px 0 0; padding:7px 12px 12px; background:var(--paper); border:1px solid var(--line); border-radius:8px;}
+  #pi-gantt-preview .pg-picker legend {background:var(--paper); padding:0 5px; font-weight:600;}
+  #pi-gantt-preview .pg-options label {display:flex; align-items:center; gap:7px; min-height:29px;}
+  #pi-gantt-preview .pg-options input {accent-color:#238270;}
+  #pi-gantt-preview .pg-all {margin-top:6px;}
+  #pi-gantt-preview .pg-grid {display:grid; grid-template-columns:minmax(166px,30%) minmax(0,1fr); align-items:stretch;}
+  #pi-gantt-preview .pg-grid-head {background:var(--soft); border-block:1px solid var(--line); font-size:11px; color:var(--muted);}
+  #pi-gantt-preview .pg-info-head {padding:18px 20px 8px; font-weight:600;}
+  #pi-gantt-preview .pg-scale {position:relative; display:grid; grid-template-columns:repeat(8,1fr); align-items:end; padding-top:16px; border-left:1px solid var(--line);}
+  #pi-gantt-preview .pg-scale span {padding:3px 0 7px; text-align:center; font-variant-numeric:tabular-nums;}
+  #pi-gantt-preview .pg-today-label {position:absolute; z-index:1; left:var(--horizon); top:2px; transform:translateX(-50%); color:var(--today); white-space:nowrap;}
+  #pi-gantt-preview .pg-row {border-bottom:1px solid var(--line);}
+  #pi-gantt-preview .pg-left {padding:10px 10px 11px 19px; min-width:0;}
+  #pi-gantt-preview .pg-name {display:block; font-weight:690; overflow-wrap:anywhere;}
+  #pi-gantt-preview .pg-name::before {content:'›'; display:inline-block; margin-right:7px; color:var(--muted);}
+  #pi-gantt-preview .pg-name[aria-expanded="true"]::before {transform:rotate(90deg);}
+  #pi-gantt-preview .pg-milestone-button {position:absolute; top:50%; z-index:2; display:grid; place-items:center; width:36px; height:36px; transform:translate(-50%,-50%); background:none; border:0;}
+  #pi-gantt-preview .pg-milestone-button .pg-diamond.pg-risk {background:var(--mark);}
+  #pi-gantt-preview button.pg-task-name {padding:0; border:0; background:none; text-align:left; text-decoration:underline; text-underline-offset:2px;}
+  #pi-gantt-preview .pg-task-fields {margin:0; padding:10px 12px; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px 12px; background:var(--soft); border-top:1px solid var(--line); font-size:12px;}
+  #pi-gantt-preview .pg-task-fields[hidden] {display:none;}
+  #pi-gantt-preview .pg-task-fields dt {color:var(--muted); font-size:11px;}
+  #pi-gantt-preview .pg-task-fields dd {margin:2px 0 0; overflow-wrap:anywhere;}
+  #pi-gantt-preview .pg-status {display:flex; align-items:baseline; flex-wrap:wrap; column-gap:8px; color:var(--muted); font-size:11px;}
+  #pi-gantt-preview .pg-overdue {color:light-dark(#ad3835,#ffa69f); font-weight:650;}
+  #pi-gantt-preview .pg-next {font-size:11px; color:var(--muted); display:block;}
+  #pi-gantt-preview .pg-track {min-width:0; min-height:75px; position:relative; border-left:1px solid var(--line); background:repeating-linear-gradient(to right,transparent 0,transparent calc(12.5% - 1px),var(--grid) calc(12.5% - 1px),var(--grid) 12.5%);}
+  #pi-gantt-preview .pg-track::before {content:''; position:absolute; top:0; bottom:0; left:var(--horizon); width:1px; background:var(--today); opacity:.7; z-index:1; pointer-events:none;}
+  #pi-gantt-preview .pg-project-track {display:flex; flex-direction:column; justify-content:center; gap:3px; padding-block:8px;}
+  #pi-gantt-preview .pg-lane {position:relative; min-height:25px;}
+  #pi-gantt-preview .pg-milestones {position:relative; height:14px;}
+  #pi-gantt-preview .pg-bar {position:absolute; top:50%; transform:translateY(-50%); border-radius:4px; height:23px; min-width:3px; overflow:hidden; color:var(--mark-ink); background:var(--mark); font-weight:610; font-size:11px; line-height:23px; text-align:center; white-space:nowrap;}
+  #pi-gantt-preview .pg-done {--mark:light-dark(#cce8dc,#275745); --mark-ink:light-dark(#194838,#e6fff3);}
+  #pi-gantt-preview .pg-active {--mark:light-dark(#237d71,#29776d); --mark-ink:#fff;}
+  #pi-gantt-preview .pg-planned {--mark:light-dark(#e4ebe8,#344842); --mark-ink:var(--ink);}
+  #pi-gantt-preview .pg-blocked {--mark:light-dark(#bc7225,#eeac65);--mark-ink:var(--ink);}
+  #pi-gantt-preview .pg-risk {--mark:light-dark(#c84a45,#f87671); --mark-ink:light-dark(#fff,#25110f);}
+  #pi-gantt-preview .pg-diamond {width:9px; height:9px; background:var(--ink); transform:rotate(45deg); display:inline-block;}
+  #pi-gantt-preview .pg-mark {position:absolute; top:50%; transform:translate(-50%,-50%) rotate(45deg); z-index:2;}
+  #pi-gantt-preview .pg-mark.pg-risk {background:var(--mark);}
+  #pi-gantt-preview .pg-open-start {position:absolute; top:50%; width:9px; height:9px; border:2px solid var(--ink); border-radius:50%; background:var(--paper); transform:translate(-50%,-50%); z-index:2;}
+  #pi-gantt-preview .pg-no-dates {position:absolute; inset:0 8px 0 22%; display:grid; place-items:center start; color:var(--muted); font-size:12px;}
+  #pi-gantt-preview .pg-breakdown {margin:0; padding:0; list-style:none; background:var(--soft);}
+  #pi-gantt-preview .pg-breakdown li {border-top:1px solid var(--line);}
+  #pi-gantt-preview .pg-task-info {padding:8px 10px 8px 32px; min-width:0; overflow-wrap:anywhere;}
+  #pi-gantt-preview .pg-task-name {display:block; font-size:12px; font-weight:660;}
+  #pi-gantt-preview .pg-task-meta,#pi-gantt-preview .pg-delivery {display:block; color:var(--muted); font-size:11px;}
+  #pi-gantt-preview .pg-breakdown .pg-track {min-height:62px;}
+  #pi-gantt-preview .pg-breakdown .pg-bar {height:13px;}
+  #pi-gantt-preview .pg-legend {display:flex; gap:10px 16px; align-items:center; flex-wrap:wrap; padding:10px 20px; font-size:11px; color:var(--muted);}
+  #pi-gantt-preview .pg-legend span {display:inline-flex; align-items:center; gap:6px;}
+  #pi-gantt-preview .pg-chip {display:inline-block; width:15px; height:7px; border-radius:2px; background:var(--mark);}
+  #pi-gantt-preview .pg-empty {padding:18px 20px; color:var(--muted);}
+  @media(max-width:560px) {
+    #pi-gantt-preview .pg-toolbar,#pi-gantt-preview .pg-legend {padding-inline:11px;}
+    #pi-gantt-preview .pg-grid {grid-template-columns:minmax(120px,40%) minmax(0,1fr);}
+    #pi-gantt-preview .pg-left,#pi-gantt-preview .pg-info-head {padding-left:10px;}
+    #pi-gantt-preview .pg-task-info {padding-left:17px;}
+    #pi-gantt-preview .pg-scale span:nth-child(even) {visibility:hidden;}
+    #pi-gantt-preview .pg-bar {font-size:0;}
+    #pi-gantt-preview .pg-task-fields {grid-template-columns:minmax(0,1fr);}
+  }
+  @media(pointer:coarse) {#pi-gantt-preview .pg-picker summary,#pi-gantt-preview .pg-all,#pi-gantt-preview .pg-options label {min-height:44px;}}
+  #pi-gantt-preview .pg-range {margin-right:auto}
+  #pi-gantt-preview .pg-mode {font:inherit;color:inherit;background:var(--paper);padding:7px;border:1px solid var(--line);border-radius:7px}
+  #pi-gantt-preview .pg-picker {margin-left:auto}
+  #pi-gantt-preview .pg-mode + .pg-picker {margin-left:0}
+  #pi-gantt-preview .pg-title {display:flex;align-items:center;justify-content:space-between;gap:4px}
+  #pi-gantt-preview .pg-name,#pi-gantt-preview .pg-more button {background:none;border:0;padding:0;text-align:left}
+  #pi-gantt-preview .pg-more {position:relative}
+  #pi-gantt-preview .pg-more summary {list-style:none;padding:3px 6px;font-weight:bold}
+  #pi-gantt-preview .pg-more summary::-webkit-details-marker {display:none}
+  #pi-gantt-preview .pg-more div {position:absolute;left:-75px;z-index:4;width:136px;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:5px}
+  #pi-gantt-preview .pg-more button {display:block;width:100%;padding:7px;font-size:13px}
+  #pi-gantt-preview .pg-more button:hover {background:var(--soft)}
+  #pi-gantt-preview .pg-row:last-child .pg-more div {bottom:100%}
+  #pi-gantt-preview .pg-row:only-child .pg-more div {bottom:auto;top:0;left:28px}
+  #pi-gantt-preview button.pg-bar {padding:0;border:0;text-overflow:ellipsis}
+  #pi-gantt-preview .pg-bar:hover {filter:brightness(.91)}
+  #pi-gantt-preview .pg-milestones {height:26px}
+  #pi-gantt-preview .pg-milestones button {height:26px}
+  #pi-gantt-preview .pg-open-start {left:50%}
+  #pi-gantt-preview .pg-breakdown .pg-bar {height:18px}
+  #pi-gantt-preview dialog {margin:auto 0 auto auto;color:var(--ink);background:var(--paper);width:min(390px,100%);max-width:100%;border:1px solid var(--line);padding:20px;border-radius:14px 0 0 14px}
+  #pi-gantt-preview dialog::backdrop {background:rgb(12 32 27 / .25)}
+  #pi-gantt-preview dialog form {float:right}
+  #pi-gantt-preview dialog button {background:var(--soft);border:0;border-radius:6px;padding:6px 9px}
+  #pi-gantt-preview dialog h3 {clear:both;margin:12px 0 4px}
+  #pi-gantt-preview dialog .pg-task-fields {grid-template-columns:1fr;margin-top:12px;font-size:14px}
+  #pi-gantt-preview dialog .pg-related {display:block;width:100%;text-align:left;margin-top:8px;padding:10px}
+  #pi-gantt-preview dialog p {margin:8px 0}
+  @media(max-width:560px) {
+    #pi-gantt-preview .pg-range {width:100%}
+    #pi-gantt-preview .pg-scale {grid-template-columns:repeat(4,1fr)}
+    #pi-gantt-preview .pg-scale span:nth-child(even) {display:none}
+    #pi-gantt-preview .pg-toolbar {gap:6px;font-size:12px}
+    #pi-gantt-preview .pg-mode + .pg-picker {margin-left:auto}
+  }
+
+  #pi-gantt-preview a {color:var(--ink);text-underline-offset:3px}
+  #pi-gantt-preview .pg-picker fieldset {width:min(310px,80vw);max-height:60vh;overflow:auto;overflow-wrap:anywhere}
+  #pi-gantt-preview .pg-options label {padding:4px 0}
+  #pi-gantt-preview .pg-related {overflow-wrap:anywhere}
+  #pi-gantt-preview .pg-range input {border:1px solid var(--line);padding:6px;border-radius:6px;font:inherit}
+  #pi-gantt-preview dialog {overflow-wrap:anywhere}
+  #pi-gantt-preview .pg-grid-head {position:sticky;top:0;z-index:3}
+  #pi-gantt-preview .pg-milestones button {width:18px}
+  #pi-gantt-preview .pg-grid .pg-track {overflow:hidden}
+  #pi-gantt-preview .pg-task-name {overflow-wrap:anywhere}
+  #pi-gantt-preview .pg-task-fields dd {white-space:pre-wrap}
+  #pi-gantt-preview .pg-today-label {left:clamp(14px,var(--horizon),calc(100% - 14px))}
+  #pi-gantt-preview .pg-picker {margin-left:auto}
+/*WORKBENCH_STYLE*/
+  #pi-gantt-preview dialog.task-open {width:min(100%,clamp(460px,43vw,760px));height:100dvh;max-height:100dvh;padding:0;overflow:hidden;border-radius:14px 0 0 14px}
+  #pi-gantt-preview dialog.task-open form {position:absolute;right:16px;top:16px}
+  #pi-gantt-preview .task-open .pg-body {display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;height:100%}
+  #pi-gantt-preview .td-head {padding:20px 22px 12px}
+  #pi-gantt-preview .td-head .pg-context {margin:0 76px 12px 0}
+  #pi-gantt-preview .td-head h3 {font-size:19px;line-height:1.45;margin:0 0 10px;max-height:18dvh;overflow:auto}
+  #pi-gantt-preview .td-head span {display:inline-block;background:var(--soft);border-radius:6px;padding:3px 8px;margin-right:7px;font-size:13px}
+  #pi-gantt-preview .td-head .pg-overdue {background:#fff1ef}
+  #pi-gantt-preview .td-tabs,#pi-gantt-preview .td-footer {display:flex;gap:8px;padding:0 16px;border-bottom:1px solid var(--line)}
+  #pi-gantt-preview .td-tabs button {padding:9px 5px;background:none;border-radius:0;border-bottom:3px solid transparent}
+  #pi-gantt-preview .td-tabs [aria-pressed=true] {color:var(--wb-accent);border-color:currentColor;font-weight:650}
+  #pi-gantt-preview .td-panel {overflow:auto;overscroll-behavior:contain;padding:18px 22px;line-height:1.7}
+  #pi-gantt-preview .td-panel dl {margin:0 0 18px;display:grid;grid-template-columns:1fr 1fr;gap:10px 12px;background:var(--soft);border-radius:10px;padding:14px}
+  #pi-gantt-preview .td-panel dt {color:var(--muted);font-size:12px}
+  #pi-gantt-preview .td-panel dd {margin:2px 0 0;font-weight:550}
+  #pi-gantt-preview .td-panel h4 {margin:18px 0 5px;font-size:15px}
+  #pi-gantt-preview .td-panel small {margin-left:9px;color:var(--wb-accent)}
+  #pi-gantt-preview .td-panel p {margin:4px 0}
+  #pi-gantt-preview .td-panel article {padding:12px 0;border-bottom:1px solid var(--line)}
+  #pi-gantt-preview .td-panel a {color:var(--wb-accent)}
+  #pi-gantt-preview .td-check {display:flex;gap:7px;align-items:baseline}
+  #pi-gantt-preview .td-check input {margin:0}
+  #pi-gantt-preview .td-footer {border-top:1px solid var(--line);padding:14px 20px;justify-content:space-between}
+  #pi-gantt-preview .td-footer a {background:var(--soft);padding:8px 12px;border-radius:8px;text-decoration:none}
+  #pi-gantt-preview .td-footer a:first-child {background:var(--wb-accent);color:white}
+  @media(max-height:520px){#pi-gantt-preview .td-head{padding:12px 18px 6px}#pi-gantt-preview .td-head h3{max-height:42px;font-size:16px}}
+
+</style>
+<script>
+(() => {
+  const root = document.getElementById('pi-gantt-preview');
+  const config = /*GANTT_DATA*/;
+  const {projects,today,mine,month,slug,project} = config;
+  const firstDay = Date.parse(config.origin);
+  const duration=56;
+  const position = day => `${(day / duration) * 100}%`;
+  const dateText = day => {
+    const date = new Date(firstDay + day * 86400000);
+    return `${date.getUTCMonth() + 1}/${date.getUTCDate()}`;
+  };
+  const taskState = {done:'已完成', active:'进行中', planned:'待开始', risk:'逾期',blocked:'阻塞'};
+  const rows = root.querySelector('.pg-projects');
+  const options = root.querySelector('.pg-options');
+  const count = root.querySelector('#pg-count');
+  const empty = root.querySelector('.pg-empty');
+  function taskCounts(project) {
+    return Object.fromEntries(Object.keys(taskState).map(state =>
+      [state, project.tasks.filter(task => task[4] === state).length]));
+  }
+
+  function scheduleText(start, due) {
+    if (start !== null && due !== null) return `${dateText(start)}–${dateText(due)}`;
+    if (start !== null) return `${dateText(start)} 开始 · 待定截止日`;
+    return due !== null ? `${dateText(due)} 截止` : '未设截止日';
+  }
+
+  function assignLanes(points) {
+    const lanes = [];
+    const sorted = [...points].sort(([startA, endA], [startB, endB]) => startA - startB || endA - endB);
+    for (const point of sorted) {
+      const [start] = point;
+      const available = lanes.find(lane => lane[lane.length - 1][1] <= start);
+      if (available) available.push(point);
+      else lanes.push([point]);
+    }
+    return lanes;
+  }
+
+  function overlapWindows(points) {
+    const windows = [];
+    for (const [index, [startA, endA, labelA]] of points.entries()) {
+      for (const [startB, endB, labelB] of points.slice(index + 1)) {
+        const start = Math.max(startA, startB);
+        const end = Math.min(endA, endB);
+        if (start < end) windows.push([start, end, labelA, labelB]);
+      }
+    }
+    return windows.sort(([startA], [startB]) => startA - startB);
+  }
+
+  function progressEntries(project) {
+    const work = project.points.map(([start, end, label, state, tasks]) =>
+      ({start, due:end - 1, label, state, tasks, milestone:false}));
+    const milestones = project.milestones.map(([due, label, state, tasks]) =>
+      ({start:due, due, label, state, tasks, milestone:true}));
+    return work.concat(milestones).sort((a,b) => a.start - b.start);
+  }
+
+  const mode = root.querySelector('select.pg-mode');
+  const dialog = root.querySelector('dialog');
+  const body = dialog.querySelector('.pg-body');
+  const picker = root.querySelector('.pg-picker');
+  const inWindow=d=>d!=null && d>=0 && d<duration;
+  const scope=document.querySelector('#scope');
+  scope.addEventListener('change',()=>{
+    const params=new URLSearchParams({month});
+    if(scope.checked) params.set('mine','1');
+    if(project) params.set('project',project);
+    location.assign('/docs/projects?'+params);
+  });
+  for(const [name,value] of Object.entries({mine:mine?'1':'',month,project})) root.querySelector('[name='+name+']').value=value;
+  root.querySelector('#period').textContent=dateText(0)+' – '+dateText(55)+' · 按周';
+  root.style.setProperty('--horizon',inWindow(today)?position(today+.5):'-20px');
+  root.querySelector('.pg-scale').innerHTML=Array.from({length:8},(_,i)=>'<span>'+dateText(7*i)+'</span>').join('')+
+    (inWindow(today)?'<b class="pg-today-label">今天</b>':'');
+  let toggled = new Set();
+  const risk = ([,, ,due,state]) => state === 'done' ? '' : state === 'blocked' ? '阻塞' :
+    due == null ? '' : due < today ? '逾期' : due <= today+7 ? '即将到期' : '';
+  const taskEntries = p => p.tasks.map(([label,owner,start,due,state],i) =>
+    ({label,owner,start,due,state,key:'t'+i,uid:p.tasks[i][5],alert:risk(p.tasks[i])}));
+  function phases(p) {
+    const entries=progressEntries(p);
+    for(const [label,state,tasks] of p.unscheduled) {
+      entries.push({label,state,start:null,due:null,tasks,milestone:false});
+    }
+    return entries.map((e,i)=>({...e,key:'p'+i}));
+  }
+  const caption = e => [e.owner,e.milestone?dateText(e.due):scheduleText(e.start,e.due),taskState[e.state],
+    e.alert==='即将到期'?e.alert:''].filter(Boolean).join(' · ');
+  function mark(e,compact=false) {
+    const attrs = `type="button" data-entry="${e.key}" aria-label="${e.label} · ${caption(e)}"`;
+    const {start,due,state} = e;
+    if(start!=null && due!=null && due<start) return '<span class="pg-no-dates">日期待核对</span>';
+    if((due??start)<0 && (due??start)!=null || (start??due)>=duration) return '<span class="pg-no-dates">所选时段外</span>';
+    if(start==null && due==null) return `<span class="pg-no-dates">${state==='done'?'无排期记录':'待排期'}</span>`;
+    if(e.milestone || start==null || due==null) {
+      return `<button ${attrs} class="pg-milestone-button" style="left:${position((due??start)+.5)}"><i class="${due==null?'pg-open-start':'pg-diamond pg-'+state}"></i></button>`;
+    }
+    const left=Math.max(0,start),right=Math.min(duration,due+1);
+    return `<button ${attrs} class="pg-bar pg-${state}" style="left:${position(left)};width:${position(right-left)}">${compact && right-left>=7?e.label:''}</button>`;
+  }
+  function timeline(p,entries) {
+    const work=entries.filter(e=>!e.milestone && e.due!=null && e.due>=0 && e.start<duration);
+    const lanes=assignLanes(work.map(e=>[e.start,e.due+1,e]));
+    const bars=lanes.map(lane=>'<div class="pg-lane">'+lane.map(point=>mark(point[2],true)).join('')+'</div>');
+    const deadlines=entries.filter(e=>e.milestone && inWindow(e.due));
+    for(const lane of assignLanes(deadlines.map(e=>[e.due,e.due+5,e]))) {
+      bars.push('<div class="pg-milestones">'+lane.map(point=>mark(point[2])).join('')+'</div>');
+    }
+    return bars.join('') || '<span class="pg-no-dates">'+(entries.some(e=>e.due!=null)?'所选时段外':p.tasks.length?'待排期':'暂无任务')+'</span>';
+  }
+  function child(e) {
+    return `<li class="pg-grid"><div class="pg-task-info">
+      ${e.uid?`<a class="pg-task-name" target="_top" href="/${slug}/issues/${e.uid}">${e.label}</a><button class="pg-task-name" data-entry="${e.key}">查看详情</button>`:`<button class="pg-task-name" data-entry="${e.key}">${e.milestone?'◆ ':''}${e.label}</button>`}
+      <span class="pg-task-meta ${e.alert?'pg-overdue':''}">${caption(e)}</span></div>
+      <div class="pg-track">${mark(e)}</div></li>`;
+  }
+  function projectRow(p) {
+    const stats = taskCounts(p), entries = phases(p), tasks = taskEntries(p);
+    const list = mode.value==='risk'?tasks.filter(e=>e.alert):mode.value==='phase'?entries:tasks;
+    if(!list.length && mode.value==='risk') return '';
+    const open = (mode.value!=='overview')!==toggled.has(p.id);
+    const lanes = assignLanes(p.points).length;
+    const warnings = [stats.risk && stats.risk+' 项逾期',stats.blocked && stats.blocked+' 项阻塞'].filter(Boolean).join(' · ');
+    const pct=tasks.length?Math.round(stats.done*100/tasks.length):0;
+    const progress=mine?'我的待办 '+tasks.length+' 项':tasks.length?`<b>${pct}%</b> 已完成 ${stats.done}/${tasks.length}`:'';
+    return `<section class="pg-row" data-id="${p.id}"><div class="pg-grid">
+      <div class="pg-left"><div class="pg-title">
+        <button class="pg-name" data-action="toggle" aria-expanded="${open}" aria-controls="items-${p.id}">${p.name}</button>
+        <details class="pg-more"><summary aria-label="${p.name}更多操作">⋯</summary><div>
+          ${p.id==='none'?'':`<a class="pg-related" target="_top" href="/${slug}/projects/${p.id}">进入项目</a>`}<button data-action="list">查看任务列表</button><button data-action="hide">隐藏项目</button>
+        </div></details></div>
+        <div class="pg-status">${progress}${progress?' · ':''}${p.phase}
+        ${lanes>1?'<span>最多 '+lanes+' 项并行</span>':''}<strong class="pg-overdue">${warnings}</strong></div>
+        <span class="pg-next">${p.next}</span></div>
+      <div class="pg-track pg-project-track">${open?summaryBar(p,tasks,pct):timeline(p,entries)}</div></div>
+      <ul class="pg-breakdown" id="items-${p.id}" ${open?'':'hidden'}>${open?list.map(child).join('')||'<li class="pg-task-info">暂无任务或可用排期</li>':''}</ul></section>`;
+  }
+  function summaryBar(p,tasks,pct) {
+    const dated=tasks.filter(t=>t.start!=null && t.due!=null && t.start<=t.due);
+    if(!dated.length || mine) return timeline(p,phases(p));
+    const start=Math.max(0,Math.min(...dated.map(t=>t.start)));
+    const end=Math.min(duration,Math.max(...dated.map(t=>t.due))+1);
+    if(start>=end) return timeline(p,phases(p));
+    return `<button class="pg-bar pg-planned" data-action="project" aria-label="${p.name} · 完成 ${pct}%" style="height:9px;left:${position(start)};width:${position(end-start)}"><span class="pg-active" style="display:block;height:100%;background:var(--mark);width:${pct}%"></span></button>`;
+  }
+  function inspect(p,key) {
+    const task = key.startsWith('t'), phase = key.startsWith('p') && key!=='project';
+    const e = (task?taskEntries(p):phases(p)).find(item=>item.key===key);
+    const title = e?.label || (key==='list'?'全部任务':p.name);
+    let html = `<p class="pg-context">${p.name}</p><h3 id="pg-subject">${title}</h3><p>${e?caption(e):p.phase+' · '+p.next}</p>`;
+    if(task) {
+      const [uid,status,priority,assigned]=p.tasks[Number(key.slice(1))].slice(5);
+      const iso=day=>day==null?'未设置':new Date(firstDay+day*86400000).toISOString().slice(0,10);
+      const overdue=e.state!=='done' && e.due!=null && e.due<today;
+      const when=e.due==null?'period=undated':'period=day&day='+iso(e.due);
+      const calendar=assigned && e.state!=='done'?`<p><a href="/docs/calendar?${when}">${e.due==null?'查看未设截止日的待办':'查看截止日的待办和会议'}</a></p>`:'';
+      const meta=`<dl><div><dt>负责人</dt><dd>${e.owner}</dd></div><div><dt>优先级</dt><dd>${priority}</dd></div>
+        <div><dt>开始日期</dt><dd>${iso(e.start)}</dd></div><div><dt>截止日期</dt><dd>${iso(e.due)}</dd></div></dl>`;
+      html=`<div class="td-head"><p class="pg-context">${p.name}</p><h3 id="pg-subject">${title}</h3>
+        ${overdue?`<span class="pg-overdue">已逾期 ${today-e.due} 天</span>`:''}<span>${status}</span></div>
+        <nav class="td-tabs" aria-label="任务信息"><button data-pane="details">任务详情</button><button data-pane="activity">进度动态</button><button data-pane="files">附件</button></nav>
+        <section class="td-panel" aria-live="polite"></section>
+        <footer class="td-footer"><a target="_top" href="/${slug}/issues/${uid}">打开原任务 ↗</a><a href="/docs/projects/task?issue=${uid}&month=${month}&mine=${mine?'1':''}&project=${project}">查看归档</a></footer>`;
+      body.innerHTML=html;
+      const panel=body.querySelector('.td-panel');
+      const buttons=body.querySelectorAll('[data-pane]');
+      let selected='details',data=null;
+      function display(){
+        buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.pane===selected)));
+        panel.innerHTML=(selected==='details'?meta:'')+(data?data[selected]:'正在读取…')+(selected==='details'?calendar:'');
+        panel.scrollTop=0;
+      }
+      buttons.forEach(b=>b.onclick=()=>{selected=b.dataset.pane;display()});
+      display();
+      fetch('/docs/projects/detail?issue='+uid,{credentials:'same-origin',cache:'no-store'})
+        .then(response=>{if(!response.ok)throw Error();return response.json()})
+        .then(result=>{data=result;display()})
+        .catch(()=>{const error='暂时无法读取，请打开原任务查看。';data={details:error,activity:error,files:error};display()});
+    } else {
+      if(phase && e.start!=null && !e.milestone) {
+        for(const [a,b,x,y] of overlapWindows(p.points)) {
+          if([x,y].includes(e.label)) html+=`<p>${dateText(a)}–${dateText(b-1)} 与「${x===e.label?y:x}」并行</p>`;
+        }
+      }
+      const related = key==='project'?phases(p):taskEntries(p).filter((_,i)=>!phase||e.tasks.includes(i));
+      html+=related.map(r=>`<button class="pg-related" data-entry="${r.key}">${r.label}<span class="pg-task-meta">${caption(r)}</span></button>`).join('');
+      if(key==='project') html+='<button class="pg-related" data-action="list">全部任务 ›</button>';
+    }
+    dialog.dataset.id=p.id;
+    dialog.classList.toggle('task-open',task);
+    if(!task) body.innerHTML=html;
+    if(!dialog.open) dialog.showModal();
+    dialog.querySelector('button').focus({preventScroll:true});
+  }
+  options.innerHTML=projects.map(p=>`<label><input type="checkbox" value="${p.id}" checked>${p.name}</label>`).join('');
+  const checks=Array.from(options.querySelectorAll('input'));
+  function render(save=true) {
+    const visible=checks.filter(c=>c.checked).map(c=>c.value);
+    rows.innerHTML=projects.filter(p=>visible.includes(p.id)).map(projectRow).join('');
+    count.textContent=`显示 ${visible.length} / ${projects.length} 个项目`;
+    empty.hidden=!!rows.innerHTML;
+    empty.textContent=!projects.length?(mine?'当前没有未完成的个人任务。':'暂无可见项目。'):visible.length?'选中项目没有风险任务。':'请在「显示项目」中勾选项目。';
+    root.querySelector('.pg-info-head').textContent={overview:'项目 / 当前进展',phase:'阶段 / 里程碑',task:'任务 / 负责人',risk:'逾期、阻塞或 7 天内到期'}[mode.value];
+    if(save) try {
+      sessionStorage.setItem(pref+'.view',JSON.stringify({mode:mode.value,toggled:[...toggled]}));
+    } catch {}
+    if(save) try {localStorage.setItem(pref,JSON.stringify(checks.filter(c=>!c.checked).map(c=>c.value)))}catch{}
+  }
+  root.addEventListener('click',event=>{
+    root.querySelectorAll('details[open]').forEach(d=>{if(!d.contains(event.target)) d.open=false});
+    const b=event.target.closest('button[data-entry],button[data-action]');
+    if(!b) return;
+    const p=projects.find(item=>item.id===b.closest('[data-id]').dataset.id);
+    const action=b.dataset.action;
+    if(action==='hide') {
+      checks.find(c=>c.value===p.id).checked=false;
+      render();
+    } else if(action==='toggle') {
+      if(toggled.has(p.id)) toggled.delete(p.id); else toggled.add(p.id);
+      render();
+      rows.querySelector(`[data-id="${p.id}"] .pg-name`).focus({preventScroll:true});
+    } else {
+      const menu=b.closest('details');
+      if(menu) menu.open=false;
+      inspect(p,b.dataset.entry||action);
+    }
+  });
+  mode.addEventListener('change',()=>{toggled.clear();render()});
+  options.addEventListener('change',()=>render());
+  root.querySelector('.pg-all').addEventListener('click',()=>{checks.forEach(c=>c.checked=true);picker.open=false;render()});
+  const pref='pi.gantt.hidden.'+config.pref+(mine?'.mine':'.all')+project;
+  try {
+    const hidden=JSON.parse(localStorage.getItem(pref)||'[]');
+    if(Array.isArray(hidden)) checks.forEach(c=>c.checked=!hidden.includes(c.value));
+  } catch {}
+  mode.value=mine?'task':'overview';
+  try {
+    const state=JSON.parse(sessionStorage.getItem(pref+'.view')||'{}');
+    if(['overview','phase','task','risk'].includes(state.mode)) mode.value=state.mode;
+    if(Array.isArray(state.toggled)) toggled=new Set(state.toggled.filter(id=>projects.some(p=>p.id===id)));
+  } catch {}
+  render(false);
+})();
+</script></body></html>

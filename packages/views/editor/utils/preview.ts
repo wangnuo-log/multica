@@ -31,6 +31,9 @@ export type PreviewKind =
   // JSON / JSON Lines / YAML — a collapsible tree, with the source one toggle
   // away.
   | "structured"
+  // PPTX — slide pages rendered server-side (requires the local document
+  // renderer); falls back to download when unavailable.
+  | "slides"
   | "text";
 
 /** How a `structured` file's body parses. */
@@ -179,6 +182,7 @@ export function getPreviewKind(
   const ext = extOf(filename);
 
   if (ct === "application/pdf" || ext === "pdf") return "pdf";
+  if (ext === "pptx") return "slides";
   if (ct.startsWith("video/") || (ext && VIDEO_EXTS.has(ext))) return "video";
   if (ct.startsWith("audio/") || (ext && AUDIO_EXTS.has(ext))) return "audio";
 

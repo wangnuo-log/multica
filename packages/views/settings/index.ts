@@ -10,3 +10,5 @@ export {
 export type {
   SettingsSaveStatus,
 } from "./components/settings-layout";
+
+export { PasswordAccountPage } from "./components/password-account-page";
