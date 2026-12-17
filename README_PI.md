@@ -12,7 +12,7 @@
 | `pi-platform/scripts/` | 报销看板、知识库、Zotero 接入、成员目录与培养、个人待办、工作台、项目甘特图、任务详情与附件归档 |
 | `pi-platform/skills/invoice-ledger/scripts/` | 发票识别、台账、任务与自定义属性程序 |
 | `pi-platform/skills/member-directory/scripts/` | 成员目录查询程序 |
-| `pi-platform/skills/task-workspace/scripts/` | 任务交接、记忆快照、产物保存、归档同步和 Finder 可读目录链接程序 |
+| `pi-platform/skills/task-workspace/scripts/` | 任务交接、记忆快照、产物保存、归档同步和 Finder 可读实体目录程序 |
 | `pi-platform/tests/` | 甘特图、任务详情、工作台、目录同步与隔离等测试及离线探针；均使用模拟数据 |
 
 中文工作台入口整合个人待办和项目进度，历史项目进度路由继续保留。导航从源码构建，不依赖修改已编译资源的本机补丁。

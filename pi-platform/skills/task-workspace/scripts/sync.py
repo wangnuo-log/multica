@@ -29,7 +29,7 @@ def sync(api, root, workspace, projects, property_id, planning=None):
     project = str(UUID(next(iter(projects))))
     stats = dict(copied=0, errors=0, tasks=0, linked=0)
     folder = os.environ.get("PI_TASK_FINDER_FOLDER")
-    shortcuts = {}
+    active = set()
     for row in discover(api, project):
         uid = str(UUID(row['id']))
         if not base.in_scope(row, workspace, project, uid) or row.get('archived_at'):
@@ -53,6 +53,9 @@ def sync(api, root, workspace, projects, property_id, planning=None):
                 if c.get('issue_id') == uid and not c.get('deleted_at') and c.get('id'):
                     files.extend(a for a in c.get('attachments') or [] if a.get('comment_id') == c['id'])
             check()
+            if folder:
+                name = aliases.display_name(issue['identifier'], issue['title'])
+                aliases.prepare(root, folder, workspace, uid, name)
             with archive_directory(root, workspace, uid, create=True) as fd:
                 for a in files:
                     if a.get('workspace_id') != workspace or a.get('size_bytes', -1)<0:
@@ -74,20 +77,16 @@ def sync(api, root, workspace, projects, property_id, planning=None):
                 fresh = api.issue(uid)
                 if base.in_scope(fresh,workspace,project,uid):
                     planning.reconcile(api,root,workspace,fresh,property_id,check)
-            if folder:
-                name = aliases.display_name(verified['identifier'],verified['title'])
-                if name in shortcuts and shortcuts[name] != uid:
-                    raise ValueError("任务显示名称冲突")
-                shortcuts[name] = uid
+            active.add(uid)
             stats['tasks'] += 1
         except (OSError, KeyError, ValueError, TypeError, base.ProjectScopeChanged) as exc:
             logging.warning("工作目录同步待复查 %s %s", uid, type(exc).__name__)
             stats['errors'] += 1
     if folder and not stats['errors']:
         try:
-            aliases.refresh(root, folder, workspace, shortcuts)
+            aliases.retire(root, folder, workspace, active)
         except (OSError, ValueError) as exc:
-            logging.warning("工作目录快捷方式未更新 %s", type(exc).__name__)
+            logging.warning("移出项目的任务目录未收起 %s", type(exc).__name__)
             stats['errors'] += 1
     return stats
 

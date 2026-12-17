@@ -17,8 +17,9 @@ for name,text in [('node','cat'),('multica',"echo '"+json.dumps({"workspace_id":
     path=Path('/tmp')/name
     path.write_text('#!/bin/sh\n'+text+'\n')
     path.chmod(0o755)
-root=Path('/data/task-archive')/ws/issue
-root.mkdir(parents=True)
+os.environ['PI_TASK_FINDER_FOLDER']='sample'
+root=Path('/data/task-archive/sample/TEST-1_sample')
+(root/('.multica-id-'+ws+'-'+issue)).mkdir(parents=True)
 for name in ['PROGRESS.md','MEMORY.md','manifest.json']:
     (root/name).write_text("previous-result-abc")
 

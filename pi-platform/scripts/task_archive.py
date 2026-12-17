@@ -27,6 +27,32 @@ def validate_name(name):
         raise InvalidPath("归档路径无效。")
 
 
+IDENTITY = ".multica-id-"
+
+
+def identity(workspace, issue):
+    return IDENTITY + str(UUID(workspace)) + "-" + str(UUID(issue))
+
+
+def named_tasks(parent):
+    tasks = {}
+    for name in os.listdir(parent):
+        if not stat.S_ISDIR(os.stat(name, dir_fd=parent, follow_symlinks=False).st_mode):
+            continue
+        fd = os.open(name, DIRECTORY_FLAGS, dir_fd=parent)
+        try:
+            markers = [n for n in os.listdir(fd) if n.startswith(IDENTITY)]
+            if not markers:
+                continue
+            if len(markers) != 1 or markers[0] in tasks:
+                raise InvalidPath("任务目录标识冲突")
+            os.close(os.open(markers[0], DIRECTORY_FLAGS, dir_fd=fd))
+            tasks[markers[0]] = name
+        finally:
+            os.close(fd)
+    return tasks
+
+
 @contextmanager
 def archive_directory(root, workspace, issue, parts=(), *, create=False):
     # The configured root is a trusted mount point. Issue-controlled names
@@ -34,6 +60,8 @@ def archive_directory(root, workspace, issue, parts=(), *, create=False):
     segments = (str(UUID(workspace)), str(UUID(issue)), *parts)
     for name in segments:
         validate_name(name)
+        if name.startswith(IDENTITY):
+            raise InvalidPath("内部目录")
     if len(parts) > 1 and parts[0] == UPLOAD_DIRECTORY and parts[1].startswith(STAGING_PREFIX):
         raise InvalidPath("归档路径无效。")
     try:
@@ -41,6 +69,21 @@ def archive_directory(root, workspace, issue, parts=(), *, create=False):
     except OSError as exc:
         raise ArchiveUnavailable("任务归档根目录不可用。") from exc
     try:
+        folder = os.environ.get("PI_TASK_FINDER_FOLDER")
+        if folder:
+            validate_name(folder)
+            parent = os.open(folder, DIRECTORY_FLAGS, dir_fd=fd)
+            os.close(fd)
+            fd = parent
+            marker = identity(workspace, issue)
+            name = named_tasks(fd).get(marker)
+            if not name or name.startswith("."):
+                raise FileNotFoundError("任务目录尚未同步")
+            child = os.open(name, DIRECTORY_FLAGS, dir_fd=fd)
+            os.close(fd)
+            fd = child
+            os.close(os.open(marker, DIRECTORY_FLAGS, dir_fd=fd))
+            segments = parts
         for name in segments:
             if create:
                 try:
@@ -58,6 +101,8 @@ def archive_directory(root, workspace, issue, parts=(), *, create=False):
 def list_entries(fd):
     entries = []
     for name in os.listdir(fd):
+        if name.startswith(IDENTITY):
+            continue
         try:
             validate_name(name)
             info = os.stat(name, dir_fd=fd, follow_symlinks=False)

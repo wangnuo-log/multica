@@ -1,11 +1,13 @@
-"""Manage Finder shortcuts inside a single project mount."""
+"""Manage physical task directories inside a single project mount."""
 import os
 import re
 import unicodedata
-from uuid import UUID
+from contextlib import contextmanager
+import ctypes
+import sys
 
 from records import redact
-from task_archive import DIRECTORY_FLAGS, validate_name
+from task_archive import DIRECTORY_FLAGS, validate_name, identity, named_tasks, IDENTITY
 
 
 def display_name(identifier, title):
@@ -19,39 +21,58 @@ def display_name(identifier, title):
     return name
 
 
-def refresh(root, folder, workspace, desired):
-    """Only clean managed relative links, never descend into their targets."""
+@contextmanager
+def project_folder(root, folder, workspace):
     validate_name(folder)
-    workspace = str(UUID(workspace))
-    root_fd = os.open(root, DIRECTORY_FLAGS)
+    fd = os.open(root, DIRECTORY_FLAGS)
     try:
+        if workspace in os.listdir(fd):
+            raise FileExistsError("请先迁移旧归档")
         try:
-            os.mkdir(folder, 0o750, dir_fd=root_fd)
+            os.mkdir(folder, 0o750, dir_fd=fd)
         except FileExistsError:
             pass
-        fd = os.open(folder, DIRECTORY_FLAGS, dir_fd=root_fd)
-    finally:
-        os.close(root_fd)
-    try:
-        existing = {}
-        for name in os.listdir(fd):
-            if not re.fullmatch(r'[A-Za-z0-9_-]+-\d+_.+', name):
-                continue
-            try:
-                target = os.readlink(name, dir_fd=fd)
-            except OSError:
-                continue
-            prefix = "../" + workspace + "/"
-            if target.startswith(prefix) and re.fullmatch(r'[a-f0-9-]{36}',target[len(prefix):]):
-                existing[name] = target
-        for name, uid in desired.items():
-            validate_name(name)
-            target = "../" + workspace + "/" + str(UUID(uid))
-            if existing.get(name) == target:
-                continue
-            os.symlink(target, name, dir_fd=fd)
-        for name in existing.keys() - desired.keys():
-            if os.readlink(name, dir_fd=fd) == existing[name]:
-                os.unlink(name, dir_fd=fd)
+        parent = os.open(folder, DIRECTORY_FLAGS, dir_fd=fd)
     finally:
         os.close(fd)
+    try:
+        yield parent
+    finally:
+        os.close(parent)
+
+
+def move(parent, old, new):
+    # A normal rename can overwrite a user's empty directory.
+    lib = ctypes.CDLL(None, use_errno=True)
+    if sys.platform == "darwin":
+        rename, exclusive = lib.renameatx_np, 4
+    else:
+        rename, exclusive = lib.renameat2, 1
+    if rename(parent, os.fsencode(old), parent, os.fsencode(new), exclusive):
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err))
+
+
+def prepare(root, folder, workspace, uid, name):
+    validate_name(name)
+    marker = identity(workspace, uid)
+    with project_folder(root, folder, workspace) as parent:
+        old = named_tasks(parent).get(marker)
+        if old:
+            if old != name:
+                move(parent, old, name)
+            return
+        os.mkdir(name, 0o750, dir_fd=parent)
+        fd = os.open(name, DIRECTORY_FLAGS, dir_fd=parent)
+        try:
+            os.mkdir(marker, 0o750, dir_fd=fd)
+        finally:
+            os.close(fd)
+
+
+def retire(root, folder, workspace, active):
+    with project_folder(root, folder, workspace) as parent:
+        prefix = IDENTITY + workspace + "-"
+        for marker, name in named_tasks(parent).items():
+            if marker.startswith(prefix) and marker[len(prefix):] not in active and not name.startswith("."):
+                move(parent, name, ".inactive-" + marker[len(prefix):])
