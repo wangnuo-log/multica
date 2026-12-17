@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>对话文件</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f7fa;color:#1b2b40;font:15px/1.65 system-ui}
+main{max-width:860px;margin:5vh auto;padding:16px}header,footer,label{display:flex;align-items:center;gap:12px}
+header,footer{justify-content:space-between;flex-wrap:wrap}h1{font-size:24px;margin:8px 0;overflow-wrap:anywhere}
+p,small{color:#53687c}section{margin:16px 0;padding:20px;border:1px solid #dae2eb;border-radius:14px;background:white}
+label{padding:11px 0;border-bottom:1px solid #edf1f5}input{accent-color:#126657;width:17px;height:17px;flex:none}
+a{color:#175986;overflow-wrap:anywhere}small{margin-left:auto;white-space:nowrap}
+button,select{font:inherit;border:1px solid #bdccda;background:white;border-radius:8px;padding:7px 14px;max-width:100%;color:inherit}
+button{cursor:pointer}button:disabled{opacity:.5;cursor:default}.primary{background:#126657;color:white;border-color:#126657}
+strong,output{color:#126657}#warnings{color:#994300}select{width:100%}output{display:block;overflow-wrap:anywhere}
+</style>
+<main>
+<header><strong>单聊 / 对话文件</strong><button onclick="location.reload()">刷新</button></header>
+<h1 id="title">正在读取对话…</h1>
+<p id="status"></p><p id="warnings"></p>
+<button class="primary" id="save" hidden>补存这次对话</button>
+<section id="list" hidden>
+<header><b>我的文件</b><label><input type="checkbox" id="all">全选</label></header>
+<div id="files"></div>
+</section>
+<footer><span id="count"></span><button class="primary" id="choose" hidden>归档到任务</button></footer>
+<section id="target" hidden>
+<b>选择项目和任务</b>
+<p>仅列出你可访问、已启用工作目录的任务。</p>
+<select id="issue" aria-label="目标项目和任务"></select>
+<p>所选副本将对可查看目标任务及其目录的人开放。文件保留原始内容，请先检查敏感信息。原件留在单聊中，后续变化不会自动共享。</p>
+<button class="primary" id="send" disabled>确认复制</button>
+</section>
+<output role="status" id="result"></output>
+</main>
+<script>
+const el = id => document.getElementById(id)
+const query = '?session=' + encodeURIComponent(new URLSearchParams(location.search).get('session'))
+const page = '/docs/chat-files' + query
+const selected = new Map()
+let boxes = []
+async function request(extra, body) {
+  const response = await fetch(body ? '/docs/api/chat-files' + query : page + extra,
+    body ? {method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'pi-chat-files'},body:JSON.stringify(body)} : {})
+  if (!response.headers.get('content-type')?.includes('application/json')) throw Error('请重新登录或检查对话目录配置。')
+  const data = await response.json()
+  if (!response.ok) throw Error(data.error)
+  return data
+}
+function report(error) { el('result').textContent = error.message }
+function update() {
+  el('count').textContent = '已选择 ' + selected.size + ' / ' + boxes.length + ' 项'
+  el('choose').disabled = !selected.size
+  el('all').checked = selected.size === boxes.length
+  el('all').indeterminate = selected.size > 0 && selected.size < boxes.length
+  el('target').hidden = true
+  el('result').textContent = ''
+}
+async function load(attempt=0) {
+  const {title,snapshot} = await request('&data=1')
+  el('title').textContent = title || '未命名对话'
+  if (!snapshot?.files) {
+    el('status').textContent = snapshot ? '正在等待保存，请稍后刷新。' : '新会话会自动保存。历史对话可在这里补存，之后会继续自动保存。'
+    el('save').hidden = !!snapshot
+    if (snapshot && attempt < 12) setTimeout(()=>load(attempt+1).catch(report), 4000)
+    else if (snapshot) el('warnings').textContent = '尚未收到同步结果，请稍后刷新或检查同步服务。'
+    return
+  }
+  el('status').textContent = '单聊私有 · 最近保存于 ' + new Date(snapshot.updated).toLocaleString('zh-CN') + ' · 记录已遮盖常见敏感号码'
+  const warnings = [...snapshot.warnings]
+  if (Date.now() - Date.parse(snapshot.updated) > 180000) warnings.push('同步可能有延迟，请核对保存时间。')
+  el('warnings').textContent = warnings.join(' ')
+  el('list').hidden = el('choose').hidden = false
+  for (const [name,meta] of Object.entries(snapshot.files)) {
+    const row = document.createElement('label'), box = document.createElement('input')
+    const link = document.createElement('a'), size = document.createElement('small')
+    box.type = 'checkbox'
+    box.onchange = () => { if (box.checked) selected.set(name,meta.sha); else selected.delete(name); update() }
+    boxes.push(box)
+    link.href = page + '&file=' + meta.id
+    link.textContent = name
+    size.textContent = Math.ceil(meta.saved[0]/1024) + ' KB'
+    row.append(box,link,size)
+    el('files').append(row)
+  }
+  update()
+  if (location.hash === '#share') el('count').textContent = '先勾选要归档的内容，再选择任务。'
+}
+el('all').onchange = () => {
+  const checked = el('all').checked
+  for (const box of boxes) { box.checked = checked; box.onchange() }
+}
+el('save').onclick = async () => {
+  try { await request('',{action:'save'}); location.reload() } catch(e) { report(e) }
+}
+el('choose').onclick = async () => {
+  try {
+    const tasks = await request('&targets=1')
+    el('issue').replaceChildren(new Option(tasks.length ? '请选择目标任务' : '暂无可归档的任务',''))
+    for (const task of tasks) el('issue').add(new Option(task.project + ' / ' + task.name, task.id))
+    el('target').hidden = false
+    el('send').disabled = true
+    el('target').scrollIntoView({block:'nearest'})
+  } catch(e) { report(e) }
+}
+el('issue').onchange = () => el('send').disabled = !el('issue').value || !selected.size
+el('send').onclick = async () => {
+  el('send').disabled = true
+  try {
+    const {copied} = await request('',{action:'share',issue:el('issue').value,files:Object.fromEntries(selected)})
+    el('target').hidden = true
+    el('result').textContent = '归档完成，新增 ' + copied + ' 项。相同版本已跳过。可在任务目录的「来自对话」中查看。'
+  } catch(e) { report(e); el('send').disabled = false }
+}
+load().catch(e => { el('title').textContent='暂时无法读取对话'; report(e) })
+</script>
+</html>

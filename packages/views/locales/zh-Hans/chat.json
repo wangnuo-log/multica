@@ -261,6 +261,8 @@
     "wakeup_active": "等待回来汇报"
   },
   "header": {
+    "view_files": "查看文件",
+    "copy_to_issue": "归档到任务",
     "agent_settings": "智能体设置",
     "rename": "重命名会话",
     "delete": "删除会话",

@@ -62,7 +62,11 @@ export function ChatSessionHeader({
   const { t } = useT("chat");
   const { t: tCommon } = useT("common");
   const wsPaths = useWorkspacePaths();
-  const { push } = useNavigation();
+  const { push, getShareableUrl } = useNavigation();
+  function openChatFiles(share: boolean) {
+    const href = `/docs/chat-files?session=${encodeURIComponent(session.id)}${share ? "#share" : ""}`;
+    window.open(getShareableUrl?.(href) ?? href, "_blank", "noopener,noreferrer");
+  }
   const updateSession = useUpdateChatSession();
   const deleteSession = useDeleteChatSession();
   const setArchived = useSetChatSessionArchived();
@@ -246,6 +250,12 @@ export function ChatSessionHeader({
               <MoreHorizontal className="h-4 w-4" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-auto">
+              <DropdownMenuItem onClick={() => openChatFiles(false)}>
+                {t(($) => $.header.view_files)}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => openChatFiles(true)}>
+                {t(($) => $.header.copy_to_issue)}
+              </DropdownMenuItem>
               <DropdownMenuItem onClick={startRename}>
                 <Pencil className="h-4 w-4" />
                 {t(($) => $.header.rename)}

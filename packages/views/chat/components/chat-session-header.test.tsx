@@ -92,6 +92,29 @@ describe("ChatSessionHeader breadcrumb", () => {
     expect(pushMock).toHaveBeenCalledWith("/agents/agent-1?view=general");
   });
 
+  it.each([
+    ["View files", ""],
+    ["Archive to issue", "#share"],
+  ])("opens %s for the current session", (label, hash) => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    try {
+      render(
+        <I18nProvider locale="en" resources={TEST_RESOURCES}>
+          <ChatSessionHeader session={session} agent={null} />
+        </I18nProvider>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: label }));
+      expect(open).toHaveBeenCalledWith(
+        `/docs/chat-files?session=session-1${hash}`,
+        "_blank",
+        "noopener,noreferrer",
+      );
+    } finally {
+      open.mockRestore();
+    }
+  });
+
   it("offers no agent settings when the chat's agent is unavailable", () => {
     render(
       <I18nProvider locale="en" resources={TEST_RESOURCES}>

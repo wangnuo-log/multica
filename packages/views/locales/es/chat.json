@@ -266,6 +266,8 @@
     "wakeup_active": "Esperando para informar"
   },
   "header": {
+    "view_files": "Ver archivos",
+    "copy_to_issue": "Archivar en una tarea",
     "rename": "Renombrar chat",
     "archive": "Archivar chat",
     "unarchive": "Desarchivar chat",

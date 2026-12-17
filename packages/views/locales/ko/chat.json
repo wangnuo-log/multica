@@ -261,6 +261,8 @@
     "wakeup_active": "보고 대기 중"
   },
   "header": {
+    "view_files": "파일 보기",
+    "copy_to_issue": "이슈에 보관",
     "agent_settings": "에이전트 설정",
     "rename": "이름 변경",
     "delete": "채팅 삭제",

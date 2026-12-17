@@ -1,0 +1,52 @@
+# Compose overlay for the PI dashboard. The source volumes must already exist.
+services:
+  pi-invoice-dashboard:
+    image: ${PI_CHAT_IMAGE:-pi-dashboard:development}
+    environment:
+      PI_CHAT_ARCHIVE_ROOT: /data/chat-archive
+    volumes:
+      - type: bind
+        source: ${PI_CHAT_HOST_ROOT:?Set a private chat archive directory}
+        target: /data/chat-archive
+        bind:
+          create_host_path: false
+  pi-chat-sync:
+    image: ${PI_CHAT_IMAGE:-pi-dashboard:development}
+    command: ["python3", "-u", "/srv/chat_archive_sync.py"]
+    restart: unless-stopped
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      PI_CHAT_WORKSPACE_ID: ${PI_CALENDAR_WORKSPACE_ID:?Set the dashboard workspace}
+      PI_CHAT_ARCHIVE_ROOT: /data/chat-archive
+      PI_CHAT_UPLOAD_ROOT: /sources/uploads
+      PI_CHAT_WORK_ROOT: /sources/runtime
+      PI_CHAT_RUNTIME_PATH: ${PI_CHAT_RUNTIME_PATH:?Set the absolute runtime workspaces path}
+      PI_CHAT_DSN_FILE: /run/secrets/chat-dsn
+    volumes:
+      - type: bind
+        source: ${PI_CHAT_HOST_ROOT}
+        target: /data/chat-archive
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${PI_CHAT_DSN_FILE:?Set a read-only database connection file}
+        target: /run/secrets/chat-dsn
+        read_only: true
+        bind:
+          create_host_path: false
+      - chat-uploads:/sources/uploads:ro
+      - type: volume
+        source: chat-runtime
+        target: /sources/runtime
+        read_only: true
+        volume:
+          nocopy: true
+          subpath: ${PI_CHAT_WORK_SUBDIR:?Set the workspaces subdirectory}
+volumes:
+  chat-uploads:
+    external: true
+    name: ${PI_CHAT_UPLOAD_VOLUME:?Set the backend uploads volume}
+  chat-runtime:
+    external: true
+    name: ${PI_CHAT_RUNTIME_VOLUME:?Set the runtime work volume}

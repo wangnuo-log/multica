@@ -266,6 +266,8 @@
     "wakeup_active": "Attend pour faire le point"
   },
   "header": {
+    "view_files": "Voir les fichiers",
+    "copy_to_issue": "Archiver dans une tâche",
     "agent_settings": "Paramètres de l'agent",
     "rename": "Renommer la discussion",
     "archive": "Archiver la discussion",

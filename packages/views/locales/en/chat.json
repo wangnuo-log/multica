@@ -266,6 +266,8 @@
     "wakeup_active": "Waiting to report back"
   },
   "header": {
+    "view_files": "View files",
+    "copy_to_issue": "Archive to issue",
     "agent_settings": "Agent settings",
     "rename": "Rename chat",
     "archive": "Archive chat",

@@ -261,6 +261,8 @@
     "wakeup_active": "等待回來匯報"
   },
   "header": {
+    "view_files": "查看檔案",
+    "copy_to_issue": "歸檔到任務",
     "agent_settings": "AI 代理設定",
     "rename": "重新命名會話",
     "delete": "刪除會話",

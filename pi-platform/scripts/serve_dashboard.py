@@ -55,6 +55,7 @@ import project_gantt
 import task_detail
 import project_schedule  # noqa: E402
 import task_archive  # noqa: E402
+import chat_archive  # noqa: E402
 from zotero_archive import ZoteroArchive, ZoteroError  # noqa: E402
 
 MIME = {
@@ -321,7 +322,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
             except (OSError, ValueError):
                 return self._fail(503, "暂时无法读取项目进度。")
             url_path = project_schedule.PAGE
-        if url_path in (personal_calendar.PAGE, personal_calendar.API) or url_path in project_schedule.ROUTES:
+        if (url_path in (personal_calendar.PAGE, personal_calendar.API)
+                or url_path in project_schedule.ROUTES or url_path in chat_archive.ROUTES):
             return self._calendar_route(method, url_path, with_body)
         if method in ("GET", "HEAD") and (
                 url_path in ("/docs/finance", invoice_dashboard.EXPORT_ROUTE)
@@ -623,10 +625,18 @@ class DashboardHandler(BaseHTTPRequestHandler):
         return self._json(200, {"tags": tags})
 
     def _calendar_route(self, method, path, with_body):
+        chat = path in chat_archive.ROUTES
         meeting_write = path == personal_calendar.API
         schedule = path in project_schedule.ROUTES
         feature = "项目排期" if schedule else "个人日历"
-        if (meeting_write and method != "POST") or (not meeting_write and method not in ("GET", "HEAD")):
+        if chat:
+            feature = "对话文件"
+            if path == chat_archive.SHARE:
+                if method != "POST" or self.headers.get("X-Requested-With") != "pi-chat-files":
+                    return self._json(403, {"error": "请从对话文件页操作。"})
+            elif method not in ("GET", "HEAD"):
+                return self._fail(405, "method not allowed")
+        elif (meeting_write and method != "POST") or (not meeting_write and method not in ("GET", "HEAD")):
             return self._fail(405, "method not allowed")
         if meeting_write and self.headers.get("X-Requested-With") != "pi-calendar":
             return self._json(403, {"error": "请从日历页面提交会议登记。"})
@@ -662,6 +672,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         except (OSError, ValueError, TypeError, KeyError, AttributeError):
             return self._json(503, {"error": "Multica 身份校验暂不可用。"})
 
+        if chat:
+            return chat_archive.handle(self, path, api_get, workspace_id, user_id, with_body)
         if schedule:
             return self._schedule_route(path, api_get, workspace, user_id, with_body, members)
 

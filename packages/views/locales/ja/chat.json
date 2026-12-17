@@ -261,6 +261,8 @@
     "wakeup_active": "報告待ち"
   },
   "header": {
+    "view_files": "ファイルを表示",
+    "copy_to_issue": "課題に保存",
     "agent_settings": "エージェント設定",
     "rename": "名前を変更",
     "delete": "チャットを削除",
