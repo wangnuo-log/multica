@@ -15,6 +15,7 @@ struct DeskView: View {
             Divider()
             VStack(spacing:0) {
                 if desk.pane == .personal { LocalView(desk:desk) }
+                else if desk.pane == .chat { ChatView(chat:desk.chat) }
                 else { TeamView(desk:desk,legacy:legacy) }
                 if !desk.error.isEmpty || !desk.notice.isEmpty {
                     Divider()
@@ -55,6 +56,7 @@ struct DeskView: View {
             }.padding(.bottom,16)
             Group {
             Text("我的电脑").font(.caption).foregroundColor(muted).padding(8)
+            nav("本机 AI 对话","bubble.left.and.bubble.right",desk.pane == .chat) { desk.switchTo(.chat) }
             ForEach(Section.allCases) { area in
                 nav(area.rawValue,area.symbol,desk.pane == .personal && desk.section == area) {
                     desk.switchTo(.personal,area)
@@ -76,7 +78,7 @@ struct DeskView: View {
                 }
             } label: { Label("设置与兼容工具",systemImage:"gearshape") }.menuStyle(.borderlessButton)
             Divider().padding(.vertical,8)
-            Label(desk.pane == .personal ? "仅保存在本机" : desk.pane == .copy ? "只读副本" : "按需连接",
+            Label(desk.pane == .chat ? "使用本机 CLI" : desk.pane == .personal ? "仅保存在本机" : desk.pane == .copy ? "只读副本" : "按需连接",
                   systemImage:desk.pane == .personal ? "lock" : "arrow.triangle.2.circlepath")
                 .font(.caption).foregroundColor(muted).padding(.leading,6)
         }.padding(.horizontal,15).padding(.vertical,20).frame(width:196).background(paper)

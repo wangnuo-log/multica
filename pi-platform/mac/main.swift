@@ -5,7 +5,7 @@ import WebKit
 let fm = FileManager.default
 let qa = CommandLine.arguments.contains("--self-test")
 let site = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-    .appendingPathComponent(qa ? "Multica PI Web 2.1 QA" : "Multica PI")
+    .appendingPathComponent(qa ? "Multica PI 2.2 QA" : "Multica PI")
 let port = 24130
 let desktopVersion = Bundle.main.infoDictionary!["CFBundleShortVersionString"] as! String
 let resources = Bundle.main.resourceURL!
@@ -17,14 +17,17 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
                           styleMask: [.titled,.closable,.resizable,.miniaturizable],
                           backing: .buffered, defer: false)
     var web: WKWebView?
-    let home = NSWindow(contentRect:NSRect(x:0,y:0,width:1150,height:660),
+    let home = NSWindow(contentRect:NSRect(x:0,y:0,width:1150,height:735),
                         styleMask:[.titled,.closable,.resizable,.miniaturizable],
                         backing:.buffered,defer:false)
     var model: Desk?
+    var teamAddress = { Team.standard.absoluteString }
+    #if WEB_DESK
     var localUI: WebDesk?
+    #endif
     var busy = false
     var local = false
-    var origin: URL { URL(string: local ? "https://127.0.0.1:\(port)" : "https://localhost:13130")! }
+    var origin = Team.standard
 
     @MainActor func applicationDidFinishLaunching(_ notification: Notification) {
         let bar = NSMenu()
@@ -63,10 +66,22 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
         do {
             let desk = try Desk(directory:site)
             model = desk
+            teamAddress = { desk.server }
+            #if WEB_DESK
             let ui = WebDesk(self,desk)
             localUI = ui
             if qa { runChecks(desk, in:ui.browser) }
+            #else
+            let root = DeskView(desk:desk,legacy:choose,updates:updates)
+            let view = NSHostingView(rootView:root)
+            home.contentView = view
+            if qa { runChecks(desk, in:view) }
+            #endif
         } catch { alert("无法打开个人资料库",error.localizedDescription) }
+    }
+
+    @MainActor func applicationWillTerminate(_ notification: Notification) {
+        model?.chat.stop()
     }
 
     @objc func showHome() { home.makeKeyAndOrderFront(nil) }
@@ -109,7 +124,7 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
         let exists = fm.fileExists(atPath: workspace.path)
         let a = NSAlert()
         a.messageText = "打开旧版完整工作台"
-        a.informativeText = "团队工作台沿用原服务和账号。旧版独立站点需要 Docker Desktop。两个入口均不读取本机 SQLite 资料库。"
+        a.informativeText = "团队工作台将打开 \(teamAddress())，需单独登录。旧版独立站点需要 Docker Desktop。两个入口均不读取本机 SQLite 资料库。"
         a.addButton(withTitle: "团队工作台")
         a.addButton(withTitle: exists ? "旧版独立站点" : "新建旧版站点…")
         a.addButton(withTitle: "取消")
@@ -161,13 +176,22 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
     }
 
     func start(_ independent: Bool, _ credentials: [String:String] = [:]) {
+        guard !busy, !qa else { return }
+        if independent {
+            origin = URL(string:"https://127.0.0.1:\(port)")!
+        } else if let endpoint = try? Team.endpoint(teamAddress()) {
+            origin = endpoint
+        } else {
+            alert("地址无效","请在团队空间设置 HTTPS 地址。")
+            return
+        }
         window.makeKeyAndOrderFront(nil)
         local = independent
         busy = true
         web?.stopLoading()
         web = nil
         window.title = "Multica PI · " + (local ? "旧版独立站点" : "团队工作台")
-        status(local ? "正在旧版独立站点，首次载入离线服务可能需要几分钟…" : "正在连接本机 13130…")
+        status(local ? "正在旧版独立站点，首次载入离线服务可能需要几分钟…" : "正在连接团队平台…")
         if !local { load(); return }
         DispatchQueue.global().async {
             let task = Process()
@@ -196,6 +220,7 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
 
     func load() {
         let config = WKWebViewConfiguration()
+        if !local { config.websiteDataStore = .nonPersistent() }
 
         let browser = WKWebView(frame: window.contentView!.bounds, configuration: config)
         browser.navigationDelegate = self

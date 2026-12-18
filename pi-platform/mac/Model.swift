@@ -1,10 +1,13 @@
 import SwiftUI
 
-enum Pane: Equatable { case personal, team, copy }
+enum Pane: Equatable { case personal, team, copy, chat }
 
 @MainActor
 final class Desk: ObservableObject {
     let library: Library
+    let chat: LocalChat
+    private let addressFile: URL
+    @Published var server: String
     @Published var rows: [Record]
     @Published var pane = Pane.personal
     @Published var section = Section.tasks
@@ -30,6 +33,9 @@ final class Desk: ObservableObject {
     }
 
     init(directory: URL) throws {
+        addressFile = directory.appendingPathComponent("team-address")
+        server = (try? String(contentsOf:addressFile,encoding:.utf8)) ?? Team.standard.absoluteString
+        chat = LocalChat(directory:directory.appendingPathComponent("LocalChats"))
         library = try Library(at:directory)
         rows = try library.all(Record.self)
         copy = try library.all(Snapshot.self,team:true).first
@@ -62,9 +68,11 @@ final class Desk: ObservableObject {
     }
 
     func login(_ email: String, _ password: String) async throws {
-        let client = Team()
+        let client = Team(server:try Team.endpoint(server))
         let result = try await client.login(email:email,password:password)
         guard !result.isEmpty else { throw Problem("这个账号没有可用工作区。") }
+        try client.origin.absoluteString.write(to:addressFile,atomically:true,encoding:.utf8)
+        server = client.origin.absoluteString
         api = client
         spaces = result
         online = nil
@@ -87,7 +95,7 @@ final class Desk: ObservableObject {
 
     func send(_ title: String, note: String, project: String, source: Record?) async throws {
         guard let current = online, let api = api, pane == .team else { throw Problem("请先连接团队。") }
-        let key = current.space.id
+        let key = api.origin == Team.standard ? current.space.id : api.origin.absoluteString + "|" + current.space.id
         if let source = source, rows.first(where: { $0.id == source.id })?.sent[key] != nil {
             throw Problem("这项任务已发送到该工作区。")
         }

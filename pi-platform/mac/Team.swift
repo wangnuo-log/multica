@@ -54,19 +54,34 @@ final class Team {
     private var token = ""
     private(set) var user = ""
     private let session: URLSession
-    private let origin: URL
+    let origin: URL
+    static let standard = URL(string:"https://localhost:13130")!
 
-    init() {
+    static func endpoint(_ input: String) throws -> URL {
+        let value = input.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard var parts = URLComponents(string:value), parts.scheme?.lowercased() == "https",
+              let host = parts.host, !host.isEmpty, parts.user == nil, parts.password == nil,
+              parts.query == nil, parts.fragment == nil, ["","/"].contains(parts.percentEncodedPath),
+              (1...65535).contains(parts.port ?? 443), !value.contains("\\"), !value.contains("%"),
+              !value.trimmingCharacters(in:CharacterSet(charactersIn:"/")).hasSuffix(":") else { throw Problem("请输入 HTTPS 服务器地址，可含端口，请勿包含账号、路径或参数。") }
+        parts.path = ""
+        parts.scheme = "https"
+        parts.host = host.lowercased()
+        if parts.port == 443 { parts.port = nil }
+        guard let url = parts.url else { throw Problem("服务器地址无效。") }
+        return url
+    }
+
+    init(server: URL = Team.standard) {
         let config = URLSessionConfiguration.ephemeral
         config.httpCookieStorage = nil
         config.urlCache = nil
         config.timeoutIntervalForRequest = 12
         config.urlCredentialStorage = nil
         #if TEAM_FIXTURE
-        origin = URL(string:"https://127.0.0.1:24131")!
-        #else
-        origin = URL(string:"https://localhost:13130")!
+        precondition(server.absoluteString == "https://127.0.0.1:24131")
         #endif
+        origin = server
         session = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
     }
 

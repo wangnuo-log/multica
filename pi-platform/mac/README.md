@@ -1,36 +1,50 @@
 # Multica PI on Intel Macs
 
-Version 2.1 bundles the shared React workspace and an in-process SQLite store
-on macOS 13 or later. Launch always enters the personal workspace. It does
-not need Docker, a running web server, a network or a Multica account.
-A nonpersistent WKWebView loads compiled assets from a local scheme. A
-message handler connects the in-memory API adapter to Swift. The personal
-window has no HTTP server and CSP blocks outgoing connections. The title
-bar opens native attachment tools and team sync. A separate compatibility
-window can open a full site with its own session.
+Version 2.2 starts in the native SwiftUI personal workspace (macOS 13+).
+The local library and chat history open without Docker, a Multica login or
+a network. Online model calls still require a configured provider.
+The optional PI_WEB_DESK=1 build retains the bundled React workspace and
+read-only team preview. Use its native tools window for local chat.
 
-Issues, project lists and task details use the shared views. Local finance,
-calendar and knowledge pages render local records using the PI dashboard
-styles. Local operations cover a subset of server fields. Attachments,
-archiving and advanced edits remain in the native tools. Agents, workflows,
-integrations and collaborative editing require a server. Team board preview
-has a separate read-only message handler and only receives the selected
-snapshot. It cannot access the personal store or submit changes.
+## Local analysis
+
+Choose 本机 AI 对话, select Codex or Claude Code, then 选择目录并新建.
+Only select a trusted directory. Each chat fixes its engine and directory.
+The app searches ~/.local/bin, Homebrew, /usr/local/bin, the Codex app
+resources and the launch PATH. Install and sign in to the CLI separately.
+The app invokes the executable directly with the question on standard
+input. Codex uses JSON events and the read-only sandbox. Claude Code uses
+stream-json with Read, Glob and Grep. These CLI settings are not an OS
+isolation boundary. CLI configuration, authentication, hooks, network
+access and charges apply. Project contents may reach the model provider.
+
+LocalChats under the application data directory holds one JSON file per
+conversation, separate from personal records and the team API. It stores
+questions, answers, turn state, directory, provider session ID and manual
+milestones. 阶段成果 saves notes locally without submitting them. Send a
+follow-up in the same chat to resume by explicit ID. The provider must
+still have that session under the same account. Backing up the app alone
+does not preserve the native CLI store. A failed or mismatched resume is
+not retried automatically. Check the CLI before resending. Stop requests
+termination of the active command. Quitting ends foreground work. An
+unfinished turn is marked on reopen. No background worker or automatic
+replay is provided.
 
 ## Build
 
-On an Intel Mac with Swift, Command Line Tools, Node, pnpm and Python 3, provide approved local
+On an Intel Mac with Swift and Command Line Tools, provide approved local
 Linux amd64 release images for the five services named in images.sh, plus
 the matching PI workbench image built from pi-platform/Dockerfile. Use only
 redistributable, inspected images without business data or secrets. The
 private offline payload and signing credentials are outside the repository.
 
 ```bash
-pnpm --filter @multica/desktop... install --frozen-lockfile --ignore-scripts
+# Only for PI_WEB_DESK=1, with Node, pnpm and Python 3 installed
+# pnpm --filter @multica/desktop... install --frozen-lockfile --ignore-scripts
 cd pi-platform/mac
 out=$(mktemp -d "$HOME/PI-build.XXXXXX")
 WORKBENCH_IMAGE=pi-workbench:local bash images.sh "$out"
-bash build.sh "$out" 2.1.0
+bash build.sh "$out" 2.2.0
 ```
 
 The resulting DMG contains an ad hoc signed app and an Applications link.
@@ -45,13 +59,16 @@ Files imported from the editor are copied under Attachments. Back up
 the whole directory with the app closed. This local storage is readable by
 the same macOS user and has no additional application-level encryption.
 
-Team mode uses the system-trusted HTTPS endpoint at localhost port 13130.
+Team mode accepts a system-trusted HTTPS origin, defaulting to
+https://localhost:13130. Confirm the server before entering credentials.
+A successful login saves the address. Sign out to change servers.
 Sign in, select a workspace and request a refresh to read the default
 project and issue pages. Only an explicit save keeps a single offline copy
 of those records (including descriptions) across restarts. The copy remains
 readable after logout until removed or replaced by the Mac user. Team
 credentials are not stored by the native client. The compatibility window
-has a separate WebKit session. Sign out of it separately when needed.
+opens the configured server for team agents in a separate, nonpersistent
+WebKit session. Sign in there separately. Reopening starts a fresh session.
 
 To share one personal task, choose it in the team composer. Review the
 title, supply a separate message and select a target project. Confirmation
@@ -84,18 +101,20 @@ schema requires separate migration and restore testing.
 
 ## Verification
 
-Launch the installed binary with `--self-test` for an isolated local profile
-under Multica PI Web 2.1 QA. On first run this creates synthetic projects,
-tasks, status changes and comments through the renderer adapter. The fixture
-also adds a local expense and knowledge entry. A second invocation verifies
-persistence. Both runs check the rendered board and comment, compare a
-synthetic read-only team preview with the personal view, and capture PNGs.
-No team login is performed. Check result, failure and the PNGs. Run the
-adapter regression tests with Node 22 or newer using the following command.
+Run from pi-platform/mac. Both tests generate synthetic fixtures. The chat
+test launches fake executables twice with isolated sessions. The HTTPS
+fixture requires a free loopback port 24131, Python 3 and OpenSSL.
 
 ```bash
-node --test tests/renderer.test.mjs
+bash tests/chat.sh
+python3 tests/team_fixture.py
 ```
+
+Run the built binary twice with --self-test. The isolated Multica PI 2.2 QA
+profile records seed then reopened in result and captures screenshots.
+No provider call or team login is needed. Use a separate clean QA profile
+when testing the optional web build. For renderer tests use Node 22+ and
+`node --test tests/renderer.test.mjs`.
 
 For HTTP persistence tests, use a new private directory named check.
 Create a private credentials file containing a synthetic email and random
@@ -110,7 +129,7 @@ only the test server on 24131 with its matching TLS certificate. The test
 sends one synthetic issue and comment and writes to the fixture directory.
 
 ```bash
-swiftc -D TEAM_FIXTURE Library.swift Team.swift Model.swift tests/TeamCheck.swift -o "$out/team-test"
+swiftc -D TEAM_FIXTURE Library.swift Team.swift LocalChat.swift Model.swift tests/TeamCheck.swift -o "$out/team-test"
 "$out/team-test" "$check"
 # Stop the synthetic server before exercising the cached copy.
 "$out/team-test" "$check" offline

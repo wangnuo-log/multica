@@ -1,0 +1,84 @@
+"""Loopback-only synthetic team for the native client integration check."""
+import json
+import secrets
+import ssl
+import subprocess
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+issues = []
+comments = []
+credentials = {"email": "tester@example.invalid", "password": secrets.token_hex(18)}
+token = secrets.token_hex(24)
+
+
+class Server(BaseHTTPRequestHandler):
+    def respond(self):
+        payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        if self.path == "/auth/password":
+            assert payload == credentials
+            result = {"token": token}
+        else:
+            assert self.headers["Authorization"] == "Bearer " + token
+            if self.path not in ("/api/me", "/api/workspaces"):
+                assert self.headers["X-Workspace-ID"] == "one"
+            if self.command == "POST":
+                if self.path == "/api/issues":
+                    assert set(payload) == {"title", "description", "project_id"}
+                    assert payload["title"].startswith("Shared QA ") and payload["description"] == "Approved text"
+                    assert payload["project_id"] == "project"
+                    result = dict(payload, id="task")
+                    issues.append(result)
+                else:
+                    assert self.path == "/api/issues/task/comments" and payload == {"content": "Team reply"}
+                    result = dict(payload, id="comment")
+                    comments.append(result)
+            else:
+                assert not payload
+                result = {
+                    "/api/me": {"id": "test"},
+                    "/api/workspaces": [{"id": "one", "name": "Synthetic"}],
+                    "/api/projects": {"projects": [{"id": "project", "title": "Test"}]},
+                    "/api/issues": {"issues": issues},
+                    "/api/issues/task/comments": comments,
+                }[self.path]
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps(result).encode())
+
+    do_GET = do_POST = respond
+
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "check"
+        tls = root / "tls"
+        tls.mkdir(parents=True)
+        (root / "credentials").write_text(json.dumps(credentials))
+        cfg = tls / "openssl.cnf"
+        cfg.write_text("[req]\ndistinguished_name=dn\nx509_extensions=ext\n[dn]\n[ext]\n"
+                       "subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n")
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-sha256", "-nodes",
+                        "-subj", "/CN=127.0.0.1", "-days", "1", "-keyout", "key", "-out", "cert",
+                        "-config", str(cfg)], cwd=tls, check=True, stderr=subprocess.PIPE)
+        subprocess.run(["openssl", "x509", "-in", "cert", "-outform", "DER", "-out", "server.der"],
+                       cwd=tls, check=True)
+        binary = root / "client"
+        subprocess.run(["swiftc", "-D", "TEAM_FIXTURE", "Library.swift", "Team.swift", "LocalChat.swift",
+                        "Model.swift", "tests/TeamCheck.swift", "-o", str(binary)], check=True,
+                       cwd=Path(__file__).resolve().parent.parent)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(tls / "cert", tls / "key")
+        with HTTPServer(("127.0.0.1", 24131), Server) as http:
+            http.socket = context.wrap_socket(http.socket, server_side=True)
+            threading.Thread(target=http.serve_forever, daemon=True).start()
+            subprocess.run([str(binary), str(root)], check=True, timeout=40)
+            http.shutdown()
+        subprocess.run([str(binary), str(root), "offline"], check=True, timeout=10)
+
+
+if __name__ == "__main__":
+    main()

@@ -14,11 +14,20 @@ struct TeamView: View {
             HStack {
                 Text(desk.pane == .copy ? "离线副本" : "团队空间").font(.title.bold())
                 Spacer()
+                #if WEB_DESK
                 if desk.snapshot != nil { Button("打开团队看板") { preview = true } }
+                #endif
                 if desk.busy { ProgressView().controlSize(.small) }
                 if desk.pane == .team {
-                    Button("完整工作台…",action:legacy).buttonStyle(.bordered)
-                    if desk.api != nil { Button("退出团队") { desk.signOut() } }
+                    if desk.api != nil {
+                        Button("团队智能体与完整工作台") { desktop.start(false) }
+                            .help("打开同一服务器的网页，需单独登录。")
+                        Button("退出团队") { desk.signOut() }
+                    } else {
+                        Button(action:legacy) {
+                            Label("完整工作台",systemImage:"macwindow").foregroundColor(ink)
+                        }.buttonStyle(.plain)
+                    }
                 } else {
                     Button("移除离线副本…") { forget = true }
                 }
@@ -45,6 +54,7 @@ struct TeamView: View {
             }
             Spacer(minLength:0)
         }.padding(26).disabled(desk.busy)
+        #if WEB_DESK
         .sheet(isPresented:$preview) {
             VStack {
                 HStack {
@@ -55,6 +65,7 @@ struct TeamView: View {
                 if let snapshot = desk.snapshot { TeamBoard(snapshot:snapshot) }
             }.padding(.top).frame(width:980,height:545)
         }
+        #endif
         .alert("移除此 Mac 上的团队离线副本？",isPresented:$forget) {
             Button("取消",role:.cancel) {}
             Button("移除",role:.destructive) {
@@ -78,7 +89,9 @@ struct TeamView: View {
             Spacer()
             Image(systemName:"person.2.circle.fill").font(.system(size:44)).foregroundColor(ink)
             Text("连接 PI 团队").font(.title2.bold())
-            Text("使用已有的团队账号。个人资料不会自动上传。").foregroundColor(muted)
+            Text("请核对服务器地址，登录信息会发送到该地址。").foregroundColor(muted)
+            TextField("HTTPS 服务器地址",text:$desk.server)
+                .onChange(of:desk.server) { _ in password = "" }
             TextField("团队邮箱",text:$email)
             SecureField("密码",text:$password)
             Button("登录团队") {

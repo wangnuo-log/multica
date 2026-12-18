@@ -10,7 +10,8 @@ import Foundation
             let desk = try Desk(directory:directory)
             if CommandLine.arguments.last == "offline" {
                 desk.switchTo(.copy)
-                guard desk.snapshot?.issues.contains(where: { $0.title.hasPrefix("Shared QA") }) == true,
+                guard desk.server == "https://127.0.0.1:24131", desk.chat.current?.milestone == "Private analysis",
+                      desk.snapshot?.issues.contains(where: { $0.title.hasPrefix("Shared QA") }) == true,
                       desk.api == nil, desk.rows.contains(where: { !$0.sent.isEmpty }) else { throw Problem("Missing copy") }
                 print("PASS offline copy and send marker")
                 return
@@ -20,6 +21,9 @@ import Foundation
             personal.note = "Not for team"
             personal.comments = ["Local comment"]
             try desk.save(personal)
+            desk.chat.create(.codex,folder:directory)
+            desk.chat.checkpoint("Private analysis")
+            desk.server = "https://127.0.0.1:24131/"
             desk.switchTo(.team)
             try await desk.login(credentials["email"]!,credentials["password"]!)
             guard let first = desk.spaces.first, let api = desk.api else { throw Problem("Missing workspace") }
