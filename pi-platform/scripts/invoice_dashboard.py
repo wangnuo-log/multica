@@ -713,12 +713,8 @@ EDIT_DIALOG = """
     if (Object.keys(patch).length === 1) return dialog.close();
     field('save').disabled = field('cancel').disabled = true;
     try {
-      const response = await fetch('/docs/api/finance/entries/' + row.id, {
-        method: 'PUT', headers: {'Content-Type':'application/json', 'X-Requested-With':'pi-knowledge'},
-        body: JSON.stringify(patch)
-      });
-      const result = await response.json();
-      if (!response.ok || !result.ok) throw new Error(result.error || '保存失败，请刷新后重试');
+      const result = await ledgerWrite('/docs/api/finance/entries/' + row.id, 'PUT', patch);
+      if (!result.ok) throw new Error('保存失败，请刷新后重试。');
       if (patch.status) {
         const url = new URL(location.href);
         if (url.searchParams.get('status') && url.searchParams.get('status') !== patch.status) {
@@ -975,6 +971,25 @@ footer { padding-block: 18px 32px; color: var(--board-muted); font-size: 12px }
 </main>
 <footer class="board-shell">{{NOTE}}</footer>
 <script>
+async function ledgerWrite(path, method, payload) {
+  const headers = {'Content-Type': 'application/json', 'X-Requested-With': 'pi-knowledge'};
+  const cookies = document.cookie.split(';').map(item => item.trim());
+  function read(name) {
+    const pair = cookies.find(item => item.startsWith(name + '='));
+    return pair ? pair.slice(name.length + 1) : '';
+  }
+  const token = read('multica_csrf_session') || read('multica_csrf');
+  if (token) headers['X-CSRF-Token'] = token;
+  const response = await fetch(path, {
+    method, headers, body: JSON.stringify(payload), credentials: 'same-origin', redirect: 'manual'
+  });
+  if (response.type === 'opaqueredirect' || response.status === 401) {
+    throw new Error('登录已失效，请重新登录 Multica 后重试。');
+  }
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result) throw new Error(result?.error || '保存失败，请刷新后重试。');
+  return result;
+}
 (function(){
   var KEY_TAB = 'pi-board-period', KEY_AUTO = 'pi-board-auto';
   function showTab(name){
@@ -1036,21 +1051,16 @@ footer { padding-block: 18px 32px; color: var(--board-muted); font-size: 12px }
       };
       if (!body.content) { alert('报销内容必填'); return; }
       if (body.amount && !(Number(body.amount) > 0)) { alert('票面金额必须大于 0'); return; }
-      fetch('{{REGISTER_URL}}', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json', 'X-Requested-With': 'pi-knowledge'},
-        body: JSON.stringify(body)
-      }).then(function(r){ return r.json().then(function(j){ return {ok: r.ok, j: j}; }); })
-        .then(function(r){
-          if (!r.ok) { alert(r.j.error || '登记失败'); return; }
-          var rep = r.j.report || {};
+      ledgerWrite('{{REGISTER_URL}}', 'POST', body)
+        .then(function(result){
+          var rep = result.report || {};
           var msg = '已登记 ' + (rep['新增张数'] || 0) + ' 条';
           if ((rep['待复核'] || []).length) msg += '（' + rep['待复核'].length + ' 条待验票/待复核）';
           if ((rep['已存在跳过'] || []).length) msg += '，' + (rep['已存在跳过'].length) + ' 条重复被跳过';
           alert(msg);
           location.reload();
         })
-        .catch(function(){ alert('网络错误，请重试'); });
+        .catch(function(error){ alert(error.message || '网络错误，请重试'); });
     });
   }
   if (document.readyState === 'loading') {

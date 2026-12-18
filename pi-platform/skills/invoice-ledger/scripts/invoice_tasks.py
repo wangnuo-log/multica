@@ -46,7 +46,16 @@ def http_json(base, headers):
             with opener.open(request, timeout=20) as response:
                 return json.load(response)
         except HTTPError as exc:
-            if exc.code in (401, 403, 404):
+            if exc.code == 401:
+                raise PermissionError("登录已失效，请重新登录 Multica 后重试。") from exc
+            if exc.code == 403:
+                try:
+                    detail = json.loads(exc.read(4096))
+                except ValueError:
+                    detail = {}
+                if isinstance(detail, dict) and detail.get("error") == "CSRF validation failed":
+                    raise PermissionError("登录会话校验失败，请刷新页面或重新登录后重试。") from exc
+            if exc.code in (403, 404):
                 raise PermissionError("当前账号无权访问报销项目或该单据") from exc
             if exc.code == 409:
                 raise ValueError("报销任务已有更新，请重新读取后重试") from exc

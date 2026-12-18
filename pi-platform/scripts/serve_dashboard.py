@@ -1200,7 +1200,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
             raise PermissionError("当前账号无权访问报销单据")
         from invoice_tasks import FinanceTasks, http_json
 
-        headers = {key: self.headers[key] for key in ("Cookie", "Authorization") if self.headers.get(key)}
+        headers = {key: self.headers[key] for key in ("Cookie", "Authorization", "X-CSRF-Token")
+                   if self.headers.get(key)}
         headers["X-Workspace-ID"] = self.finance_workspace_id
         upstream = urlparse(self.auth_check_url)
         base = upstream._replace(path="", params="", query="", fragment="").geturl()

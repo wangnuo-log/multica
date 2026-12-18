@@ -161,3 +161,47 @@ class FinanceEditTests(unittest.TestCase):
             finally:
                 server.shutdown()
                 worker.join()
+
+    def test_session_headers_and_errors(self):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from threading import Thread
+        from serve_dashboard import DashboardHandler
+
+        class Backend(BaseHTTPRequestHandler):
+            def do_PUT(self):
+                if self.headers.get("Cookie") != "multica_auth=example":
+                    status, result = 401, {}
+                elif self.headers.get("X-CSRF-Token") != "session-test":
+                    status, result = 403, {"error": "CSRF validation failed"}
+                elif self.path == "/denied":
+                    status, result = 403, {"error": "forbidden"}
+                else:
+                    status, result = 200, {"ok": True}
+                self.send_response(status)
+                self.end_headers()
+                self.wfile.write(json.dumps(result).encode())
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Backend) as backend:
+            worker = Thread(target=backend.serve_forever, daemon=True)
+            worker.start()
+            try:
+                handler = DashboardHandler.__new__(DashboardHandler)
+                handler.auth_check_url = "http://127.0.0.1:%d/api/me" % backend.server_port
+                handler.finance_workspace_id = self.workspace
+                handler.finance_project_id = self.project
+                handler.finance_root = self.tmp.name
+                handler.finance_origin = "https://example.org"
+                handler.headers = {"Cookie": "multica_auth=example"}
+                with self.assertRaisesRegex(PermissionError, "会话校验失败"):
+                    handler._finance_service().fetch("/edit", "PUT", {})
+                handler.headers["X-CSRF-Token"] = "session-test"
+                service = handler._finance_service()
+                self.assertEqual(service.fetch("/edit", "PUT", {}), {"ok": True})
+                with self.assertRaisesRegex(PermissionError, "无权"):
+                    service.fetch("/denied", "PUT", {})
+                handler.headers.clear()
+                with self.assertRaisesRegex(PermissionError, "登录已失效"):
+                    handler._finance_service().fetch("/edit", "PUT", {})
+            finally:
+                backend.shutdown()
+                worker.join()
