@@ -482,8 +482,9 @@ def detail_table(items, finance=False):
                    "票面金额", "开票状态", "申请人", "提交批次", "原件")
     editable = finance and all(it.get("edit") for it in items)
     if editable:
-        headers += ("操作",)
-    head = "".join('<th scope="col">%s</th>' % h for h in headers)
+        headers = ("任务", "发票状态", *headers[1:7], *headers[8:], "操作")
+    head = "".join('<th scope="col" class="amount-heading">票面金额</th>' if h == "票面金额"
+                   else f'<th scope="col">{h}</th>' for h in headers)
     rows = []
     for it in items:
         status = str(it["status"])
@@ -496,24 +497,33 @@ def detail_table(items, finance=False):
         if finance:
             extra = "<td>%s</td><td>%s</td><td>%s</td>" % (
                 html.escape(it["applicant"]), html.escape(it["batch"] or "—"), voucher)
+        label = html.escape(status)
+        style = STATUS_CLASSES.get(status, "")
+        badge = f'<span class="status {style}">{label}</span>'
+        entry = ""
         if editable:
             data = {**it["edit"], "content": it["content"], "status": status,
                     "amount": it["face"], "identifier": it["identifier"]}
             attr = html.escape(json.dumps(data, ensure_ascii=False), quote=True)
+            entry = f' data-entry="{attr}"'
+            badge = (f'<button type="button" class="status {style}" data-field="status" '
+                     f'aria-haspopup="dialog" title="修改发票状态">{label}</button>')
             money = '<button type="button" data-field="amount">改金额</button>' if data["admin"] else ""
-            extra += (f'<td class="edit-actions" data-entry="{attr}">'
+            extra += (f'<td class="edit-actions">'
                       f'<button type="button" data-field="content">编辑</button>{money}</td>')
-        rows.append(
-            "<tr><td class='num'>%s</td><td class='mono'>%s</td><td class='mono'>%s</td>"
-            "<td title='%s'>%s</td><td>%s</td><td>%s</td><td class='num'>%s</td>"
-            "<td><span class='status %s'>%s</span></td>%s</tr>"
-            % (html.escape(str(it["identifier"] or it["serial"])), html.escape(it["recorded"] or "—"),
-               html.escape(it["date"] or "未识别"),
-               html.escape(str(it["content"])), title,
-               html.escape(it["project"]), html.escape(it["category"] or it["type"]),
-               "待补金额" if it["face"] is None else format(it["face"], ",.2f"),
-               STATUS_CLASSES.get(status, ""), html.escape(status),
-               extra))
+        identifier = html.escape(str(it["identifier"] or it["serial"]))
+        amount = "待补金额" if it["face"] is None else format(it["face"], ",.2f")
+        cells = [
+            f'<td class="num">{identifier}</td>',
+            f'<td class="mono">{html.escape(it["recorded"] or "—")}</td>',
+            f'<td class="mono">{html.escape(it["date"] or "未识别")}</td>',
+            f'<td class="detail-text" title="{html.escape(str(it["content"]))}">{title}</td>',
+            f'<td class="detail-text">{html.escape(it["project"])}</td>',
+            f'<td>{html.escape(it["category"] or it["type"])}</td>',
+            f'<td class="num">{amount}</td>',
+        ]
+        cells.insert(1 if editable else len(cells), f"<td>{badge}</td>")
+        rows.append(f'<tr{entry}>{"".join(cells)}{extra}</tr>')
     return ('<div class="table-scroll" tabindex="0" role="region" aria-label="逐条明细">'
             '<table class="detail"><thead><tr>%s</tr></thead><tbody>%s</tbody></table></div>'
             % (head, "".join(rows)))
@@ -612,7 +622,7 @@ def filter_form(filters, options, active, board_url):
         '</div></form>')
 
 
-def finance_filter_form(filters, options, active, board_url):
+def finance_filter_form(filters, options, board_url):
     ranges = (
         ("登记日期", "date", ("recorded_from", "recorded_to"), ("起始", "结束")),
         ("开票日期", "date", ("invoice_from", "invoice_to"), ("起始", "结束")),
@@ -629,18 +639,22 @@ def finance_filter_form(filters, options, active, board_url):
     choices = "".join(f'<label>{label}{_select(key, options[key], filters[key])}</label>'
                       for key, label in (("batch", "报销提交批次"), ("applicant", "申请人"),
                                          ("project", "课题"), ("type", "报销类型")))
-    carry = "".join(f'<input type="hidden" name="{key}" value="{html.escape(filters[key], quote=True)}">'
-                    for key in ("status", "q") if filters[key])
-    clear = f'<a class="clear" href="{board_url}">清除筛选</a>' if active else ""
+    advanced = sum(bool(filters[k]) for k in FINANCE_FILTER_KEYS if k not in ("status", "q"))
+    count = f"（{advanced}）" if advanced else ""
+    query = html.escape(filters["q"], quote=True)
+    status = _select("status", list(STATUS_CLASSES), filters["status"])
     content = html.escape(filters["content"], quote=True)
+    legacy = f'<label>仅搜报销内容<input name="content" value="{content}"></label>' if content else ""
     return (
-        f'<form class="filters finance-filters" method="get" action="{board_url}">{carry}'
-        f'<div class="finance-filter-ranges">{"".join(groups)}</div>'
-        f'<div class="finance-filter-selects">{choices}</div>'
+        f'<form class="filters finance-filters" method="get" action="{board_url}">'
         '<div class="finance-filter-submit">'
-        f'<label>报销内容<input name="content" value="{content}" placeholder="输入内容关键词"></label>'
-        '<div class="filter-actions"><button class="secondary ghost" type="submit">筛选</button>'
-        f'{clear}</div></div></form>')
+        f'<label>搜索<input type="search" name="q" value="{query}" placeholder="报销内容、发票号、销售方或课题"></label>'
+        f'<label>发票状态{status}</label>'
+        '<div class="filter-actions"><button class="action" type="submit">查询</button>'
+        f'<a class="clear" href="{board_url}">清空</a></div></div>'
+        f'<details class="more-filters"{" open" if advanced else ""}><summary>更多筛选{count}</summary>'
+        f'<div class="finance-filter-selects">{choices}{legacy}</div>'
+        f'<div class="finance-filter-ranges">{"".join(groups)}</div></details></form>')
 
 
 EDIT_DIALOG = """
@@ -649,11 +663,11 @@ EDIT_DIALOG = """
     <h2 id="edit-heading"></h2>
     <p class="dhint" id="edit-info"></p>
     <div id="edit-fields">
-      <div class="drow"><label for="edit-status">开票状态</label><select id="edit-status">
+      <div class="drow"><label for="edit-status">发票状态</label><select id="edit-status">
         <option>待开票</option><option>已开票</option><option>提交报销</option>
         <option>已报销</option><option>无法开票</option>
       </select></div>
-      <div class="drow"><label for="edit-content">报销内容</label>
+      <div class="drow" id="edit-text"><label for="edit-content">报销内容</label>
         <input id="edit-content" maxlength="200" required></div>
     </div>
     <div class="drow" id="edit-money"><label for="edit-amount">票面金额（元）</label>
@@ -669,14 +683,16 @@ EDIT_DIALOG = """
   const field = key => document.getElementById('edit-' + key);
   let row, money;
   document.addEventListener('click', event => {
-    const button = event.target.closest('.edit-actions button');
+    const button = event.target.closest('tr[data-entry] button[data-field]');
     if (!button) return;
-    row = JSON.parse(button.parentElement.dataset.entry);
+    row = JSON.parse(button.closest('tr').dataset.entry);
+    const statusOnly = button.dataset.field === 'status';
     money = button.dataset.field === 'amount';
-    field('heading').textContent = (money ? '修改金额 · ' : '编辑报销 · ') + row.identifier;
-    field('info').textContent = money ? row.content :
+    field('heading').textContent = (money ? '修改金额 · ' : statusOnly ? '修改发票状态 · ' : '编辑报销 · ') + row.identifier;
+    field('info').textContent = money || statusOnly ? row.content :
       (row.amount == null ? '待补金额' : '票面金额 ¥' + row.amount.toFixed(2)) + ' · 仅管理员可修改金额';
-    field('fields').hidden = field('content').disabled = field('status').disabled = money;
+    field('fields').hidden = field('status').disabled = money;
+    field('text').hidden = field('content').disabled = money || statusOnly;
     field('money').hidden = field('amount').disabled = !money;
     field('amount').value = row.amount ?? '';
     field('content').value = row.content;
@@ -691,7 +707,7 @@ EDIT_DIALOG = """
     const patch = {revision: row.revision};
     if (money) patch.amount = field('amount').value;
     else {
-      if (field('content').value !== row.content) patch.content = field('content').value;
+      if (!field('content').disabled && field('content').value !== row.content) patch.content = field('content').value;
       if (field('status').value !== row.status) patch.status = field('status').value;
     }
     if (Object.keys(patch).length === 1) return dialog.close();
@@ -703,6 +719,14 @@ EDIT_DIALOG = """
       });
       const result = await response.json();
       if (!response.ok || !result.ok) throw new Error(result.error || '保存失败，请刷新后重试');
+      if (patch.status) {
+        const url = new URL(location.href);
+        if (url.searchParams.get('status') && url.searchParams.get('status') !== patch.status) {
+          url.searchParams.set('status', patch.status);
+          location.replace(url);
+          return;
+        }
+      }
       location.reload();
     } catch (error) {
       field('error').textContent = error.message;
@@ -720,6 +744,7 @@ def render(periods, records, today, ledger_name,
     total = len(records) if total is None else total
     nodate = sum(1 for r in records if r["month"] == "未识别")
     sections = []
+    status_name = "发票状态" if finance else "开票状态"
     selected_filters = {key: value for key, value in (filters or {}).items() if value}
     initial_period = len(periods) - 1 if active and finance else 0
     for i, p in enumerate(periods):
@@ -746,8 +771,8 @@ def render(periods, records, today, ledger_name,
             '<div class="panel"><h2>类目金额 <small>按票面金额</small></h2>' + hbars(p["type_amount"], " 元") + '</div>' +
             '<div class="panel"><h2>所属项目 <small>按张数</small></h2>' + hbars(p["projects"], " 张") + '</div>' +
             '<div class="panel"><h2>所属项目 <small>按票面金额</small></h2>' + hbars(p["project_amount"], " 元") + '</div>' +
-            '<div class="panel"><h2>开票状态 <small>按张数</small></h2>' + hbars(p["status"], " 张") + '</div>' +
-            '<div class="panel"><h2>开票状态 <small>按票面金额</small></h2>' + hbars(p["status_amount"], " 元") + '</div>' +
+            f'<div class="panel"><h2>{status_name} <small>按张数</small></h2>' + hbars(p["status"], " 张") + '</div>' +
+            f'<div class="panel"><h2>{status_name} <small>按票面金额</small></h2>' + hbars(p["status_amount"], " 元") + '</div>' +
             '<div class="panel wide"><h2>月度票面金额</h2>' + bars(p["months"], unit=" 元") + '</div>' +
             '<div class="panel wide"><h2>主要销售方 <small>按张数</small></h2>' + hbars(p["sellers"], " 张") + '</div>' +
             '<div class="panel wide"><div class="detail-heading"><h2>逐条明细</h2>' + export +
@@ -811,7 +836,14 @@ h2, p { margin: 0 }
 }
 .finance-filter-ranges { grid-template-columns: repeat(3, minmax(0, 1fr)) }
 .finance-filter-selects { grid-template-columns: repeat(4, minmax(0, 1fr)) }
-.finance-filter-submit { grid-template-columns: minmax(0, 1fr) auto }
+.finance-filter-submit { grid-template-columns: minmax(0, 1fr) minmax(150px, 22%) auto }
+.more-filters summary { width: fit-content; cursor: pointer; color: var(--board-accent); font-size: 13px }
+.more-filters > div { margin-top: 12px }
+#entry-editor [hidden] { display: none }
+button.status { min-height: 32px; border: 1px solid currentColor; font-weight: 600 }
+button.status::after { content: ""; display: inline-block; width: 5px; height: 5px; margin: 0 2px 3px 8px;
+  border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) }
+button.status:hover { box-shadow: 0 0 0 2px var(--board-soft) }
 .filter-range {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -873,10 +905,10 @@ h2, p { margin: 0 }
   background: #f7f9f6;
 }
 table.detail { min-width: 860px }
-.detail th:nth-child(1), .detail th:nth-child(7), .detail td.num { text-align: right }
+.detail th:nth-child(1), .detail th.amount-heading, .detail td.num { text-align: right }
 .detail td.num, .detail td.mono { font-variant-numeric: tabular-nums; white-space: nowrap }
 .detail td.mono { color: var(--board-muted) }
-.detail td:nth-child(4), .detail td:nth-child(5) { overflow-wrap: anywhere }
+.detail td.detail-text { overflow-wrap: anywhere }
 .status {
   display: inline-block;
   border-radius: 6px;
@@ -907,7 +939,8 @@ footer { padding-block: 18px 32px; color: var(--board-muted); font-size: 12px }
   .filter-actions { grid-column: 1/-1 }
   .finance-filter-ranges { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .finance-filter-selects { grid-template-columns: repeat(2, minmax(0, 1fr)) }
-  .finance-filter-submit { grid-template-columns: minmax(0, 1fr) }
+  .finance-filter-submit { grid-template-columns: minmax(0, 1fr) minmax(115px, 28%) }
+  .finance-filter-submit .filter-actions { justify-content: flex-start }
 }
 @media (max-width: 650px) {
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)) }
@@ -1057,7 +1090,7 @@ footer { padding-block: 18px 32px; color: var(--board-muted); font-size: 12px }
     page = page.replace("{{EDIT_DIALOG}}", EDIT_DIALOG if finance else "")
     filtered = "" if not active else "，筛选后 %d 条" % len(records)
     if finance:
-        form = finance_filter_form(filters, options, active, board_url or "/docs/finance")
+        form = finance_filter_form(filters, options, board_url or "/docs/finance")
     else:
         form = filter_form(filters, options or {}, active, "/docs")
     page = (page.replace("{{THEME}}", DASHBOARD_THEME_CSS)

@@ -74,6 +74,21 @@ class FinanceEditTests(unittest.TestCase):
         self.assertEqual(data["records"][0]["status"], "已开票")
         self.assertEqual(data["periods"][-1]["summary"]["face"], 10)
 
+    def test_status_and_search(self):
+        page, data = self.page()
+        self.assertIn('<th scope="col">发票状态</th>', page)
+        self.assertIn('<details class="more-filters">', page)
+        self.assertIn('name="status"', page)
+        self.assertIn('type="search" name="q"', page)
+        self.assertIn('href="/docs/finance">清空', page)
+        for status in STATUS_CATEGORIES:
+            filters = {"q": "运输", "status": status, "amount_min": "5"}
+            page, filtered = board.build_records(data["records"], "sample", finance=True, filters=filters)
+            self.assertEqual(len(filtered["records"]), int(status == "待开票"))
+            self.assertIn('<details class="more-filters" open>', page)
+            self.assertIn(f'value="{status}" selected', page)
+        self.assertFalse(board.apply_filters(data["records"], {"q": "不存在"}))
+
     def test_permissions(self):
         for patch in ({"amount": 5}, {"admin": True}, {"properties": {}}, {"applicant": "X"},
                       {"报销金额": 45}, {"voucher_id": "x"}, {"amount": None}):
@@ -132,7 +147,8 @@ class FinanceEditTests(unittest.TestCase):
                 client.request("GET", "/docs/finance")
                 page = client.getresponse().read().decode()
                 self.assertIn("试验材料", page)
-                self.assertIn('class=\'status issued\'>已开票', page)
+                self.assertIn('class="status issued" data-field="status"', page)
+                self.assertIn('title="修改发票状态">已开票</button>', page)
                 self.assertNotIn('data-field="amount"', page)
                 self.role = "owner"
                 client.request("PUT", url, json.dumps({"amount": "37.50", "revision": 2}), headers)
