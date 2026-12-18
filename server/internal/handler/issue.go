@@ -4102,6 +4102,10 @@ func (h *Handler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
+		if !h.financeStatusAllowed(r, prevIssue, statusKey) {
+			writeError(w, http.StatusForbidden, "invalid reimbursement status transition")
+			return
+		}
 		statusKeyForGuard = statusKey
 		params.Status = pgtype.Text{String: statusKey, Valid: true}
 	}
@@ -5002,7 +5006,8 @@ func (h *Handler) BatchUpdateIssues(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		_, moving := rawUpdates["project_id"]
-		if !h.financeWriteAllowed(r, prevIssue, req.Updates.Description, moving || propertyPlan != nil || req.Updates.Description != nil) {
+		if !h.financeStatusAllowed(r, prevIssue, batchStatusKey) ||
+			!h.financeWriteAllowed(r, prevIssue, req.Updates.Description, moving || propertyPlan != nil || req.Updates.Description != nil) {
 			skip(issueID, identifierOf(prevIssue), "forbidden", "protected reimbursement fields")
 			continue
 		}

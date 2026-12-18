@@ -508,6 +508,8 @@ def detail_table(items, finance=False):
             entry = f' data-entry="{attr}"'
             badge = (f'<button type="button" class="status {style}" data-field="status" '
                      f'aria-haspopup="dialog" title="修改发票状态">{label}</button>')
+            if not data["admin"] and not data.get("next", True):
+                badge = f'<span class="status {style}" title="已到最终状态">{label}</span>'
             money = '<button type="button" data-field="amount">改金额</button>' if data["admin"] else ""
             extra += (f'<td class="edit-actions">'
                       f'<button type="button" data-field="content">编辑</button>{money}</td>')
@@ -657,6 +659,93 @@ def finance_filter_form(filters, options, board_url):
         f'<div class="finance-filter-ranges">{"".join(groups)}</div></details></form>')
 
 
+LEDGER_WRITE = """
+async function ledgerWrite(path, method, payload) {
+  const headers = {'Content-Type': 'application/json', 'X-Requested-With': 'pi-knowledge'};
+  const viewer = document.body.dataset.viewer;
+  if (viewer) headers['X-Finance-Viewer'] = viewer;
+  const cookies = document.cookie.split(';').map(item => item.trim());
+  function read(name) {
+    const pair = cookies.find(item => item.startsWith(name + '='));
+    return pair ? pair.slice(name.length + 1) : '';
+  }
+  const token = read('multica_csrf_session') || read('multica_csrf');
+  if (token) headers['X-CSRF-Token'] = token;
+  const response = await fetch(path, {
+    method, headers, body: JSON.stringify(payload), credentials: 'same-origin', redirect: 'manual'
+  });
+  if (response.type === 'opaqueredirect' || response.status === 401) {
+    throw new Error('登录已失效，请重新登录 Multica 后重试。');
+  }
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result) throw new Error(result?.error || '保存失败，请刷新后重试。');
+  return result;
+}
+"""
+
+VIEWER_CHECK = """
+<script>
+(() => {
+  const viewer = document.body.dataset.viewer;
+  if (!viewer) return;
+  const reset = () => location.replace('/docs/finance');
+  async function check() {
+    document.body.hidden = true;
+    try {
+      const response = await fetch('/api/me', {cache:'no-store', redirect:'manual'});
+      if (!response.ok || (await response.json()).id !== viewer) return reset();
+      document.body.hidden = false;
+    } catch {
+      reset();
+    }
+  }
+  addEventListener('pageshow', e => { if (e.persisted) check(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) document.body.hidden = true;
+    else check();
+  });
+})();
+</script>
+"""
+
+
+def bind_viewer(page, viewer, personal=False):
+    page = page.replace('<body>', f'<body data-viewer="{html.escape(viewer, quote=True)}">', 1)
+    if personal:
+        page = page.replace('<input id="mf-applicant" maxlength="40">',
+                            '<input id="mf-applicant" disabled placeholder="自动使用当前登录人">')
+        page = page.replace("报销申请人（留空记为待确认）", "报销申请人")
+    return page.replace("</body>", VIEWER_CHECK + "</body>", 1)
+
+
+def access_page(message, viewer=None):
+    action = """
+    <p>你可以在当前工作区创建一个仅自己可见的私有项目，用于登记支出和推进发票状态。已有台账不会自动导入。</p>
+    <button id="enable" type="button">启用个人台账</button>
+    <p role="alert" id="reason"></p>
+    <script>
+    document.getElementById('enable').onclick = async function() {
+      this.disabled = true;
+      try {
+        await ledgerWrite('/docs/api/finance/personal', 'POST', {});
+        location.replace('/docs/finance');
+      } catch (error) {
+        document.getElementById('reason').textContent = error.message;
+        this.disabled = false;
+      }
+    };
+    </script>""" if viewer else ""
+    page = f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>报销台账</title><style>{DASHBOARD_THEME_CSS}</style></head><body>
+    <main class="board-shell" style="max-width:640px;padding-top:10vh">
+    <section class="card"><h1>报销台账</h1><p>{html.escape(message)}</p>
+    <script>{LEDGER_WRITE}</script>{action}
+    <p>如需访问已有台账，请联系项目管理员确认成员范围。</p>
+    <a href="/docs/finance">重新检查权限</a></section></main></body></html>"""
+    return bind_viewer(page, viewer) if viewer else page
+
+
 EDIT_DIALOG = """
 <dialog id="entry-editor" aria-labelledby="edit-heading">
   <form>
@@ -696,6 +785,9 @@ EDIT_DIALOG = """
     field('money').hidden = field('amount').disabled = !money;
     field('amount').value = row.amount ?? '';
     field('content').value = row.content;
+    for (const option of field('status').options) {
+      option.disabled = !row.admin && option.value !== row.status && !(row.next || []).includes(option.value);
+    }
     field('status').value = row.status;
     field('error').textContent = '';
     dialog.showModal();
@@ -971,27 +1063,10 @@ footer { padding-block: 18px 32px; color: var(--board-muted); font-size: 12px }
 </main>
 <footer class="board-shell">{{NOTE}}</footer>
 <script>
-async function ledgerWrite(path, method, payload) {
-  const headers = {'Content-Type': 'application/json', 'X-Requested-With': 'pi-knowledge'};
-  const cookies = document.cookie.split(';').map(item => item.trim());
-  function read(name) {
-    const pair = cookies.find(item => item.startsWith(name + '='));
-    return pair ? pair.slice(name.length + 1) : '';
-  }
-  const token = read('multica_csrf_session') || read('multica_csrf');
-  if (token) headers['X-CSRF-Token'] = token;
-  const response = await fetch(path, {
-    method, headers, body: JSON.stringify(payload), credentials: 'same-origin', redirect: 'manual'
-  });
-  if (response.type === 'opaqueredirect' || response.status === 401) {
-    throw new Error('登录已失效，请重新登录 Multica 后重试。');
-  }
-  const result = await response.json().catch(() => null);
-  if (!response.ok || !result) throw new Error(result?.error || '保存失败，请刷新后重试。');
-  return result;
-}
+{{LEDGER_WRITE}}
 (function(){
-  var KEY_TAB = 'pi-board-period', KEY_AUTO = 'pi-board-auto';
+  var scope = document.body.dataset.viewer || '';
+  var KEY_TAB = 'pi-board-period' + scope, KEY_AUTO = 'pi-board-auto' + scope;
   function showTab(name){
     var btn = document.querySelector('.tab[data-target="' + name + '"]');
     if(!btn) return;
@@ -1097,6 +1172,7 @@ async function ledgerWrite(path, method, payload) {
 {{EDIT_DIALOG}}
 </body></html>
 """
+    page = page.replace("{{LEDGER_WRITE}}", LEDGER_WRITE)
     page = page.replace("{{EDIT_DIALOG}}", EDIT_DIALOG if finance else "")
     filtered = "" if not active else "，筛选后 %d 条" % len(records)
     if finance:

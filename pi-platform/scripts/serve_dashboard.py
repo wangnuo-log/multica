@@ -255,6 +255,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
     finance_origin = ""
     finance_root = ""
     finance_primary = False
+    finance_workflow_id = ""
     server_version = "pi-invoice-dashboard"
 
     def do_GET(self):
@@ -1182,6 +1183,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
             if item_id and method == "DELETE":
                 kstore.remove_achievement(root, item_id)
                 return {"ok": True}
+        elif parts == ["finance", "personal"] and method == "POST":
+            if not self.finance_workflow_id or payload:
+                raise kstore.StoreError("无法启用个人台账，请联系管理员。")
+            self._finance_service(create=True)
+            return {"ok": True}
         elif parts[:2] == ["finance", "entries"] and len(parts) == 3 and method == "PUT":
             try:
                 return self._finance_service().edit(str(uuid.UUID(parts[2])), payload)
@@ -1194,7 +1200,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 return self._ledger_add(payload, finance=self._finance_service() if self.finance_primary else None)
         raise kstore.StoreError("不支持的接口：%s %s" % (method, "/".join(parts) or "(空)"))
 
-    def _finance_service(self):
+    def _finance_service(self, create=False):
         if not (self.auth_check_url and self.finance_project_id and self.finance_workspace_id
                 and self.finance_root and self.finance_origin) or self._task_authorization():
             raise PermissionError("当前账号无权访问报销单据")
@@ -1205,14 +1211,21 @@ class DashboardHandler(BaseHTTPRequestHandler):
         headers["X-Workspace-ID"] = self.finance_workspace_id
         upstream = urlparse(self.auth_check_url)
         base = upstream._replace(path="", params="", query="", fragment="").geturl()
-        return FinanceTasks(self.finance_workspace_id, self.finance_project_id, self.finance_root,
-                            self.finance_origin, http_json(base, headers))
+        service = FinanceTasks(self.finance_workspace_id, self.finance_project_id, self.finance_root,
+                               self.finance_origin, http_json(base, headers))
+        if self.finance_workflow_id:
+            expected = None
+            if self.command not in ("GET", "HEAD"):
+                expected = self.headers.get("X-Finance-Viewer", "")
+            return service.for_viewer(self.finance_workflow_id, expected, create)
+        return service
 
     def _finance_route(self, path, with_body):
+        from invoice_tasks import NEXT_STATUS, NoLedger, PDF_ROUTE
+
         voucher = None
         try:
             service = self._finance_service()
-            from invoice_tasks import PDF_ROUTE
 
             records, _ = service.records()
             if path.startswith(PDF_ROUTE):
@@ -1238,13 +1251,20 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 admin = service.can_edit_amount()
                 for item in display_rows:
                     issue = records[item["serial"]][1]
-                    item["edit"] = {"id": issue["id"], "revision": issue["revision"], "admin": admin}
+                    item["edit"] = {"id": issue["id"], "revision": issue["revision"], "admin": admin,
+                                    "next": NEXT_STATUS.get(item["status"], ())}
                 page, _ = invoice_dashboard.build_records(
-                    display_rows, "Multica 报销任务", today=today, filters=filters, finance=True,
+                    display_rows, "个人报销台账" if service.personal else "Multica 报销任务",
+                    today=today, filters=filters, finance=True,
                     board_url="/docs/finance" if path == "/docs/finance" else "/docs")
+                if service.viewer:
+                    page = invoice_dashboard.bind_viewer(page, service.viewer[0], service.personal)
         except invoice_dashboard.FinanceFilterError as exc:
             return self._json(400, {"error": str(exc)})
         except PermissionError as exc:
+            if path in ("", "/", "/docs", "/docs/", "/docs/finance"):
+                page = invoice_dashboard.access_page(str(exc), exc.user if isinstance(exc, NoLedger) else None)
+                return self._send(page.encode("utf-8"), "text/html; charset=utf-8", with_body)
             return self._json(403, {"error": str(exc)})
         except FileNotFoundError as exc:
             return self._json(404, {"error": str(exc)})
@@ -1294,6 +1314,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         seller = str(payload.get("seller") or "").strip()
         invoice_no = str(payload.get("invoice_no") or "").strip()
         applicant = str(payload.get("applicant") or "").strip()
+        if finance and finance.personal:
+            applicant = finance.viewer[2][:40]
         for name, value, limit in (("所属项目", project, 60), ("销售方", seller, 100),
                                    ("发票号码", invoice_no, 60), ("报销申请人", applicant, 40)):
             if len(value) > limit:
@@ -1410,6 +1432,7 @@ def main():
     if zotero_storage:
         DashboardHandler.zotero_archive = ZoteroArchive(zotero_queue, zotero_storage)
     DashboardHandler.ledger_root = (args.ledger_root or os.path.dirname(args.ledger)) if args.ledger else ""
+    DashboardHandler.finance_workflow_id = os.environ.get("PI_FINANCE_PERSONAL_WORKFLOW_ID", "")
     DashboardHandler.finance_project_id = os.environ.get("PI_FINANCE_PROJECT_ID", "")
     DashboardHandler.finance_workspace_id = os.environ.get(
         "PI_FINANCE_WORKSPACE_ID", DashboardHandler.graph_workspace_id)

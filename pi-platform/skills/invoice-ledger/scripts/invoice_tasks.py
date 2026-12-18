@@ -23,10 +23,17 @@ STATUS_CATEGORIES = {
     "待开票": "todo", "已开票": "in_progress", "提交报销": "in_progress",
     "已报销": "done", "无法开票": "cancelled",
 }
+NEXT_STATUS = {"待开票": ("已开票", "无法开票"), "已开票": ("提交报销",), "提交报销": ("已报销",)}
 BUILTIN_STATUSES = {"todo": "待开票", "done": "已报销", "cancelled": "无法开票"}
 RECORD = re.compile(r"(?m)^```pi-finance-v1\n([^\n]+)\n```$")
 ARCHIVE_MONTH = re.compile(r"\d{4}\.(?:0[1-9]|1[0-2])|未识别日期")
 SAFE_FILENAME = re.compile(r"[^\\/\x00-\x1f]+\.pdf", re.IGNORECASE)
+
+
+class NoLedger(PermissionError):
+    def __init__(self, user):
+        super().__init__("当前账号没有可访问的报销项目。")
+        self.user = user
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -111,23 +118,65 @@ class FinanceTasks:
             raise ValueError("请配置 Multica 同源地址 PI_FINANCE_ORIGIN")
         self.origin = origin.rstrip("/")
         self.fetch = fetch
+        self.viewer = None
+        self.personal = False
+
+    def identity(self):
+        profile = self.fetch("/api/me")
+        user = str(UUID(profile["id"]))
+        for member in self.fetch("/api/workspaces/" + self.workspace_id + "/members"):
+            if member.get("user_id") == user and member.get("workspace_id") == self.workspace_id:
+                if member.get("role") in ("owner", "admin", "member"):
+                    return user, member["role"], profile.get("name") or "本人"
+        raise PermissionError("当前账号不属于报销工作区，请联系管理员。")
+
+    def for_viewer(self, workflow, expected=None, create=False):
+        user, role, name = self.identity()
+        if expected is not None and expected != user:
+            raise PermissionError("登录账号已切换，请刷新台账后重试。")
+        self.viewer = (user, role, name)
+        directory = self.root / ".personal" / self.workspace_id / user
+        binding = directory / "project"
+        if not binding.exists():
+            try:
+                self.project()
+                return self
+            except PermissionError as exc:
+                if not isinstance(exc.__cause__, HTTPError) or exc.__cause__.code not in (403, 404):
+                    raise
+            if not workflow:
+                raise PermissionError("当前账号没有可访问的报销项目，请联系管理员。")
+            if not create:
+                raise NoLedger(user)
+            directory.mkdir(parents=True, exist_ok=True)
+            with (directory / ".create.lock").open("a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                if not binding.exists():
+                    self.statuses({"workflow_id": workflow})
+                    result = self.fetch("/api/projects", "POST", {
+                        "title": "个人报销台账", "visibility": "private",
+                        "workflow_id": str(UUID(workflow)), "member_ids": [user]})
+                    project_id = str(UUID(result["id"]))
+                    with tempfile.NamedTemporaryFile(dir=directory, mode="w", delete=False) as temp:
+                        temp.write(project_id)
+                    os.replace(temp.name, binding)
+        personal = FinanceTasks(self.workspace_id, binding.read_text().strip(), directory / "报销",
+                                self.origin, self.fetch)
+        personal.project()
+        personal.viewer = self.viewer
+        personal.personal = True
+        return personal
 
     def project(self):
         project = self.fetch("/api/projects/" + self.project_id)
         if (project.get("id") != self.project_id or project.get("workspace_id") != self.workspace_id
-                or project.get("visibility") != "private"):
+                or project.get("visibility") != "private" or project.get("archived_at")):
             raise PermissionError("报销单据仅可保存在已配置的私有项目")
         return project
 
     def can_edit_amount(self):
         self.project()
-        user = str(UUID(self.fetch("/api/me")["id"]))
-        members = self.fetch("/api/workspaces/" + self.workspace_id + "/members")
-        for member in members:
-            if member.get("user_id") == user and member.get("workspace_id") == self.workspace_id:
-                if member.get("role") in ("owner", "admin", "member"):
-                    return member["role"] in ("owner", "admin")
-        raise PermissionError("仅工作区成员可以编辑报销单据")
+        return (self.viewer or self.identity())[1] in ("owner", "admin")
 
     def edit(self, issue_id, payload):
         from invoice_ledger import mask
@@ -168,6 +217,8 @@ class FinanceTasks:
                     status = payload["status"]
                     if not isinstance(status, str) or status not in statuses:
                         raise ValueError("请选择有效的开票状态")
+                    if not admin and status not in NEXT_STATUS.get(row["开票状态"], ()):
+                        raise PermissionError("普通成员只能将发票推进到下一状态。")
                     update["status"] = statuses[status]
                 if "content" in changes:
                     content = payload["content"]

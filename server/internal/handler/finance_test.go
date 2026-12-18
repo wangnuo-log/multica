@@ -52,3 +52,15 @@ func TestFinanceWriteAccess(t *testing.T) {
 		}
 	}
 }
+
+func TestFinanceStepAllowed(t *testing.T) {
+	states := []string{"待开票", "已开票", "提交报销", "已报销", "无法开票", "other"}
+	for i, from := range states {
+		for j, to := range states {
+			want := (i < 3 && j == i+1) || (i == 0 && j == 4)
+			if financeStepAllowed(from, to) != want {
+				t.Fatalf("%s to %s: want %v", from, to, want)
+			}
+		}
+	}
+}

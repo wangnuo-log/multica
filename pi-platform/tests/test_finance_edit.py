@@ -111,13 +111,60 @@ class FinanceEditTests(unittest.TestCase):
         self.role = "member"
         with self.assertRaises(ValueError):
             self.service.edit(self.issue, {"revision": 1, "status": "已报销"})
-        for revision, status in enumerate(STATUS_CATEGORIES, 2):
+        with self.assertRaises(PermissionError):
+            self.service.edit(self.issue, {"revision": 2, "status": "已报销"})
+        for revision, status in enumerate(("已开票", "提交报销", "已报销"), 2):
             self.service.edit(self.issue, {"revision": revision, "status": status})
             self.assertEqual(set(self.writes[-1]), {"expected_revision", "status", "suppress_run"})
             summary = self.page()[1]["periods"][-1]["summary"]
             self.assertEqual(summary["face"], 25.35)
-            self.assertEqual(summary["reimb"], 0 if status == "无法开票" else 25.35)
+            self.assertEqual(summary["reimb"], 25.35)
             self.assertEqual(summary["not_reimb"] + summary["reimb"], 25.35)
+
+        with self.assertRaises(PermissionError):
+            self.service.edit(self.issue, {"revision": 5, "status": "待开票"})
+        self.role = "owner"
+        self.service.edit(self.issue, {"revision": 5, "status": "待开票"})
+        self.role = "member"
+        self.service.edit(self.issue, {"revision": 6, "status": "无法开票"})
+        self.assertEqual(self.page()[1]["periods"][-1]["summary"]["not_reimb"], 25.35)
+
+    def test_personal_project_and_account_switch(self):
+        from invoice_tasks import NoLedger
+        from urllib.error import HTTPError
+
+        personal, workflow = str(uuid4()), str(uuid4())
+        created = []
+
+        def fetch(path, method="GET", payload=None):
+            if path == "/api/projects/" + self.project:
+                raise PermissionError() from HTTPError(path, 404, "", {}, None)
+            if path == "/api/projects" and method == "POST":
+                self.assertEqual(payload["visibility"], "private")
+                self.assertEqual(payload["member_ids"], [self.user])
+                self.assertEqual(payload["workflow_id"], workflow)
+                created.append(personal)
+                return {"id": personal}
+            if path == "/api/projects/" + personal:
+                return {"workspace_id": self.workspace, "id": personal, "visibility": "private"}
+            return self.fetch(path, method, payload)
+
+        self.service.fetch = fetch
+        with self.assertRaises(NoLedger):
+            self.service.for_viewer(workflow)
+        self.assertFalse(created)
+        viewer = self.user
+        for _ in range(2):
+            service = self.service.for_viewer(workflow, viewer, create=True)
+            self.assertEqual(service.project_id, personal)
+            self.assertNotEqual(service.root, self.service.root)
+        self.assertEqual(created, [personal])
+        self.user = str(uuid4())
+        with self.assertRaisesRegex(PermissionError, "账号已切换"):
+            self.service.for_viewer(workflow, viewer, create=True)
+        with self.assertRaises(NoLedger):
+            self.service.for_viewer(workflow)
+        self.assertEqual(created, [personal])
 
     def test_http_permissions_and_reload(self):
         from http.client import HTTPConnection
