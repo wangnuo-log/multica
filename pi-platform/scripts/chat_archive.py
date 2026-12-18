@@ -155,6 +155,11 @@ def handle(handler, path, api, workspace, user, with_body):
         return handler._fail(503, '尚未配置对话目录。')
     try:
         query = parse_qs(urlparse(handler.path).query)
+        if path == PAGE and not query:
+            body = ("<!doctype html><meta charset=utf-8><title>对话文件</title>"
+                    "<main style='margin:12vh auto;max-width:32em;font:16px system-ui'>"
+                    "<h1>对话文件</h1><p>请从具体对话中打开文件。这里只显示你有权查看的单聊附件。</p></main>")
+            return handler._send(body.encode(), 'text/html; charset=utf-8', with_body)
         sid = str(UUID(query['session'][0]))
         session = authorize(api, workspace, user, sid)
         key = index_key(workspace, user, sid)

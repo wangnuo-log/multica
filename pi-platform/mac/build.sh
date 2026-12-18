@@ -1,0 +1,33 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+out=${1:?absolute build directory with images.tar.gz}
+version=${2:-1.0.2}
+work=$(mktemp -d "$out/build.XXXXXX")
+echo "$work"
+app="$work/disk/Multica PI.app"
+res="$app/Contents/Resources"
+mkdir -p "$app/Contents/MacOS" "$res" "$work/App.iconset"
+swiftc -target x86_64-apple-macos13 main.swift -o "$app/Contents/MacOS/MulticaPI"
+swift icon.swift "$work/App.iconset"
+iconutil -c icns "$work/App.iconset" -o "$res/App.icns"
+cp start.sh compose.json setup.py ../scripts/chat_archive.py "$out/images.txt" "$res/"
+cp -c "$out/images.tar.gz" "$res/"
+cat > "$app/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Multica PI</string>
+<key>CFBundleIdentifier</key><string>org.multicapi.local.desktop</string>
+<key>CFBundleExecutable</key><string>MulticaPI</string>
+<key>CFBundleIconFile</key><string>App</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>$version</string>
+<key>CFBundleShortVersionString</key><string>$version</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>LSMinimumSystemVersion</key><string>13.0</string>
+</dict></plist>
+PLIST
+codesign --sign - "$app"
+codesign --verify --strict "$app"
+ln -s /Applications "$work/disk/Applications"
+hdiutil create -volname "Multica PI" -srcfolder "$work/disk" -fs HFS+ -format UDRO "$work/Multica PI.dmg"
