@@ -129,42 +129,25 @@ class FinanceEditTests(unittest.TestCase):
         self.service.edit(self.issue, {"revision": 6, "status": "无法开票"})
         self.assertEqual(self.page()[1]["periods"][-1]["summary"]["not_reimb"], 25.35)
 
-    def test_personal_project_and_account_switch(self):
-        from invoice_tasks import NoLedger
-        from urllib.error import HTTPError
-
-        personal, workflow = str(uuid4()), str(uuid4())
-        created = []
-
-        def fetch(path, method="GET", payload=None):
-            if path == "/api/projects/" + self.project:
-                raise PermissionError() from HTTPError(path, 404, "", {}, None)
-            if path == "/api/projects" and method == "POST":
-                self.assertEqual(payload["visibility"], "private")
-                self.assertEqual(payload["member_ids"], [self.user])
-                self.assertEqual(payload["workflow_id"], workflow)
-                created.append(personal)
-                return {"id": personal}
-            if path == "/api/projects/" + personal:
-                return {"workspace_id": self.workspace, "id": personal, "visibility": "private"}
-            return self.fetch(path, method, payload)
-
-        self.service.fetch = fetch
-        with self.assertRaises(NoLedger):
-            self.service.for_viewer(workflow)
-        self.assertFalse(created)
+    def test_group_ignores_old_personal_binding(self):
+        personal = Path(self.tmp.name) / ".personal" / self.workspace / self.user / "project"
+        personal.parent.mkdir(parents=True)
+        private_id = str(uuid4())
+        personal.write_text(private_id)
         viewer = self.user
-        for _ in range(2):
-            service = self.service.for_viewer(workflow, viewer, create=True)
-            self.assertEqual(service.project_id, personal)
-            self.assertNotEqual(service.root, self.service.root)
-        self.assertEqual(created, [personal])
+        for role in ("member", "owner"):
+            self.role = role
+            ledger = self.service.for_viewer((viewer, self.project))
+            self.assertEqual(ledger.project_id, self.project)
+            self.assertEqual(ledger.records()[0][1][1]["id"], self.issue)
+            self.assertEqual(ledger.can_edit_amount(), role == "owner")
+        with self.assertRaises(PermissionError):
+            self.service.for_viewer((viewer, private_id))
         self.user = str(uuid4())
-        with self.assertRaisesRegex(PermissionError, "账号已切换"):
-            self.service.for_viewer(workflow, viewer, create=True)
-        with self.assertRaises(NoLedger):
-            self.service.for_viewer(workflow)
-        self.assertEqual(created, [personal])
+        with self.assertRaisesRegex(PermissionError, "账号或台账已切换"):
+            self.service.for_viewer((viewer, self.project))
+        self.assertEqual(personal.read_text(), private_id)
+        self.assertFalse(self.writes)
 
     def test_http_permissions_and_reload(self):
         from http.client import HTTPConnection
@@ -173,7 +156,7 @@ class FinanceEditTests(unittest.TestCase):
         from serve_dashboard import DashboardHandler
 
         class Handler(DashboardHandler):
-            def _finance_service(handler):
+            def _finance_client(handler):
                 return self.service
 
         with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
@@ -182,9 +165,11 @@ class FinanceEditTests(unittest.TestCase):
             try:
                 client = HTTPConnection(*server.server_address, timeout=5)
                 url = "/docs/api/finance/entries/" + self.issue
-                headers = {"X-Requested-With": "pi-knowledge"}
+                headers = {"X-Requested-With": "pi-knowledge", "X-Finance-Viewer": self.user,
+                           "X-Finance-Project": self.project}
                 for expected, fields, sent in [
                         (403, {"status": "已报销"}, {}),
+                        (403, {"status": "已开票"}, {"X-Requested-With": "pi-knowledge"}),
                         (403, {"amount": 20}, headers),
                         (400, {"status": "unknown"}, headers),
                         (200, {"status": "已开票", "content": "试验材料"}, headers)]:
@@ -194,6 +179,9 @@ class FinanceEditTests(unittest.TestCase):
                 client.request("GET", "/docs/finance")
                 page = client.getresponse().read().decode()
                 self.assertIn("试验材料", page)
+                self.assertIn("大组共享台账", page)
+                self.assertNotIn("启用个人台账", page)
+                self.assertIn('data-project="' + self.project + '"', page)
                 self.assertIn('class="status issued" data-field="status"', page)
                 self.assertIn('title="修改发票状态">已开票</button>', page)
                 self.assertNotIn('data-field="amount"', page)
@@ -240,15 +228,15 @@ class FinanceEditTests(unittest.TestCase):
                 handler.finance_origin = "https://example.org"
                 handler.headers = {"Cookie": "multica_auth=example"}
                 with self.assertRaisesRegex(PermissionError, "会话校验失败"):
-                    handler._finance_service().fetch("/edit", "PUT", {})
+                    handler._finance_client().fetch("/edit", "PUT", {})
                 handler.headers["X-CSRF-Token"] = "session-test"
-                service = handler._finance_service()
+                service = handler._finance_client()
                 self.assertEqual(service.fetch("/edit", "PUT", {}), {"ok": True})
                 with self.assertRaisesRegex(PermissionError, "无权"):
                     service.fetch("/denied", "PUT", {})
                 handler.headers.clear()
                 with self.assertRaisesRegex(PermissionError, "登录已失效"):
-                    handler._finance_service().fetch("/edit", "PUT", {})
+                    handler._finance_client().fetch("/edit", "PUT", {})
             finally:
                 backend.shutdown()
                 worker.join()

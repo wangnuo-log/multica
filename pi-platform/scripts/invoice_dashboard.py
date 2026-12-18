@@ -663,7 +663,10 @@ LEDGER_WRITE = """
 async function ledgerWrite(path, method, payload) {
   const headers = {'Content-Type': 'application/json', 'X-Requested-With': 'pi-knowledge'};
   const viewer = document.body.dataset.viewer;
-  if (viewer) headers['X-Finance-Viewer'] = viewer;
+  if (viewer) {
+    headers['X-Finance-Viewer'] = viewer;
+    headers['X-Finance-Project'] = document.body.dataset.project;
+  }
   const cookies = document.cookie.split(';').map(item => item.trim());
   function read(name) {
     const pair = cookies.find(item => item.startsWith(name + '='));
@@ -709,41 +712,26 @@ VIEWER_CHECK = """
 """
 
 
-def bind_viewer(page, viewer, personal=False):
-    page = page.replace('<body>', f'<body data-viewer="{html.escape(viewer, quote=True)}">', 1)
-    if personal:
+def bind_viewer(page, viewer, project, admin):
+    page = page.replace('<body>', f'<body data-viewer="{html.escape(viewer, quote=True)}" data-project="{html.escape(project, quote=True)}">', 1)
+    if not admin:
         page = page.replace('<input id="mf-applicant" maxlength="40">',
                             '<input id="mf-applicant" disabled placeholder="自动使用当前登录人">')
         page = page.replace("报销申请人（留空记为待确认）", "报销申请人")
+    else:
+        page = page.replace("报销申请人（留空记为待确认）", "报销申请人（留空使用当前登录人）")
     return page.replace("</body>", VIEWER_CHECK + "</body>", 1)
 
 
-def access_page(message, viewer=None):
-    action = """
-    <p>你可以在当前工作区创建一个仅自己可见的私有项目，用于登记支出和推进发票状态。已有台账不会自动导入。</p>
-    <button id="enable" type="button">启用个人台账</button>
-    <p role="alert" id="reason"></p>
-    <script>
-    document.getElementById('enable').onclick = async function() {
-      this.disabled = true;
-      try {
-        await ledgerWrite('/docs/api/finance/personal', 'POST', {});
-        location.replace('/docs/finance');
-      } catch (error) {
-        document.getElementById('reason').textContent = error.message;
-        this.disabled = false;
-      }
-    };
-    </script>""" if viewer else ""
+def access_page(message):
     page = f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>报销台账</title><style>{DASHBOARD_THEME_CSS}</style></head><body>
     <main class="board-shell" style="max-width:640px;padding-top:10vh">
     <section class="card"><h1>报销台账</h1><p>{html.escape(message)}</p>
-    <script>{LEDGER_WRITE}</script>{action}
-    <p>如需访问已有台账，请联系项目管理员确认成员范围。</p>
+    <p>请确认当前登录账号已加入大组报销项目，或联系项目管理员。</p>
     <a href="/docs/finance">重新检查权限</a></section></main></body></html>"""
-    return bind_viewer(page, viewer) if viewer else page
+    return page
 
 
 EDIT_DIALOG = """

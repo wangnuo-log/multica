@@ -30,12 +30,6 @@ ARCHIVE_MONTH = re.compile(r"\d{4}\.(?:0[1-9]|1[0-2])|未识别日期")
 SAFE_FILENAME = re.compile(r"[^\\/\x00-\x1f]+\.pdf", re.IGNORECASE)
 
 
-class NoLedger(PermissionError):
-    def __init__(self, user):
-        super().__init__("当前账号没有可访问的报销项目。")
-        self.user = user
-
-
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -119,7 +113,6 @@ class FinanceTasks:
         self.origin = origin.rstrip("/")
         self.fetch = fetch
         self.viewer = None
-        self.personal = False
 
     def identity(self):
         profile = self.fetch("/api/me")
@@ -130,42 +123,12 @@ class FinanceTasks:
                     return user, member["role"], profile.get("name") or "本人"
         raise PermissionError("当前账号不属于报销工作区，请联系管理员。")
 
-    def for_viewer(self, workflow, expected=None, create=False):
-        user, role, name = self.identity()
-        if expected is not None and expected != user:
-            raise PermissionError("登录账号已切换，请刷新台账后重试。")
-        self.viewer = (user, role, name)
-        directory = self.root / ".personal" / self.workspace_id / user
-        binding = directory / "project"
-        if not binding.exists():
-            try:
-                self.project()
-                return self
-            except PermissionError as exc:
-                if not isinstance(exc.__cause__, HTTPError) or exc.__cause__.code not in (403, 404):
-                    raise
-            if not workflow:
-                raise PermissionError("当前账号没有可访问的报销项目，请联系管理员。")
-            if not create:
-                raise NoLedger(user)
-            directory.mkdir(parents=True, exist_ok=True)
-            with (directory / ".create.lock").open("a") as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX)
-                if not binding.exists():
-                    self.statuses({"workflow_id": workflow})
-                    result = self.fetch("/api/projects", "POST", {
-                        "title": "个人报销台账", "visibility": "private",
-                        "workflow_id": str(UUID(workflow)), "member_ids": [user]})
-                    project_id = str(UUID(result["id"]))
-                    with tempfile.NamedTemporaryFile(dir=directory, mode="w", delete=False) as temp:
-                        temp.write(project_id)
-                    os.replace(temp.name, binding)
-        personal = FinanceTasks(self.workspace_id, binding.read_text().strip(), directory / "报销",
-                                self.origin, self.fetch)
-        personal.project()
-        personal.viewer = self.viewer
-        personal.personal = True
-        return personal
+    def for_viewer(self, expected=None):
+        self.viewer = self.identity()
+        if expected is not None and expected != (self.viewer[0], self.project_id):
+            raise PermissionError("登录账号或台账已切换，请刷新台账后重试。")
+        self.project()
+        return self
 
     def project(self):
         project = self.fetch("/api/projects/" + self.project_id)
