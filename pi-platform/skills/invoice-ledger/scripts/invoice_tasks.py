@@ -110,6 +110,71 @@ class FinanceTasks:
             raise PermissionError("报销单据仅可保存在已配置的私有项目")
         return project
 
+    def can_edit_amount(self):
+        self.project()
+        user = str(UUID(self.fetch("/api/me")["id"]))
+        members = self.fetch("/api/workspaces/" + self.workspace_id + "/members")
+        for member in members:
+            if member.get("user_id") == user and member.get("workspace_id") == self.workspace_id:
+                if member.get("role") in ("owner", "admin", "member"):
+                    return member["role"] in ("owner", "admin")
+        raise PermissionError("仅工作区成员可以编辑报销单据")
+
+    def edit(self, issue_id, payload):
+        from invoice_ledger import mask
+
+        admin = self.can_edit_amount()
+        changes = set(payload) - {"revision"}
+        if not changes or changes - {"status", "content", "amount"} or ("amount" in changes and not admin):
+            raise PermissionError("无权修改这些报销字段")
+        with self._write_lock():
+            properties = InvoiceProperties(self.fetch)
+            records, statuses = self.records(properties)
+            entry = next((item for item in records.values() if item[1]["id"] == issue_id), None)
+            if not entry:
+                raise PermissionError("当前账号无权访问该单据")
+            row, issue = entry
+            revision = payload.get("revision")
+            if type(revision) is not int or revision != issue["revision"]:
+                raise ValueError("单据已更新，请刷新后重试")
+            if "amount" in changes:
+                if changes != {"amount"}:
+                    raise ValueError("请单独保存金额")
+                raw = str(payload["amount"])
+                if not re.fullmatch(r"[0-9]{1,8}(?:[.][0-9]{1,2})?", raw) or not 0 < float(raw) <= 99999999:
+                    raise ValueError("票面金额须大于零且不超过 99999999，最多两位小数")
+                amount = float(raw)
+                original = json.loads(RECORD.search(issue["description"]).group(1))["row"]
+                blocked = original["报销情况"] == "不可报销"
+                amounts = {"金额": amount, "报销金额": 0 if blocked else amount,
+                           "不可报销金额": amount if blocked else 0}
+                fields = {properties.definitions[k]["id"]: v for k, v in amounts.items()}
+                result = self.fetch("/api/issues/batch-update", "POST", {
+                    "issue_ids": [issue_id], "properties": {"set": fields}})
+                if result["updated"] != 1:
+                    raise ValueError("金额未保存，请刷新后重试")
+            else:
+                update = {"expected_revision": revision, "suppress_run": True}
+                if "status" in changes:
+                    status = payload["status"]
+                    if not isinstance(status, str) or status not in statuses:
+                        raise ValueError("请选择有效的开票状态")
+                    update["status"] = statuses[status]
+                if "content" in changes:
+                    content = payload["content"]
+                    if not isinstance(content, str) or not 0 < len(content.strip()) <= 200:
+                        raise ValueError("报销内容必填且不超过 200 字")
+                    content = mask(content.strip())
+                    match = RECORD.search(issue["description"])
+                    data = json.loads(match.group(1))
+                    data["row"]["报销内容"] = content
+                    update["description"] = (issue["description"][:match.start(1)] +
+                                             json.dumps(data, ensure_ascii=False, allow_nan=False) +
+                                             issue["description"][match.end(1):])
+                    update["title"] = ("报销单 #%s ｜ %s" % (row["序号"], content))[:155]
+                self.fetch("/api/issues/" + issue_id, "PUT", update)
+        return {"ok": True}
+
     def statuses(self, project):
         workflow_id = project.get("workflow_id")
         if not workflow_id:

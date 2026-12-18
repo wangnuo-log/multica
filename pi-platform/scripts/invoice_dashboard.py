@@ -480,6 +480,9 @@ def detail_table(items, finance=False):
     if finance:
         headers = ("任务", "登记时间", "开票日期", "报销内容", "课题", "报销类型",
                    "票面金额", "开票状态", "申请人", "提交批次", "原件")
+    editable = finance and all(it.get("edit") for it in items)
+    if editable:
+        headers += ("操作",)
     head = "".join('<th scope="col">%s</th>' % h for h in headers)
     rows = []
     for it in items:
@@ -493,6 +496,13 @@ def detail_table(items, finance=False):
         if finance:
             extra = "<td>%s</td><td>%s</td><td>%s</td>" % (
                 html.escape(it["applicant"]), html.escape(it["batch"] or "—"), voucher)
+        if editable:
+            data = {**it["edit"], "content": it["content"], "status": status,
+                    "amount": it["face"], "identifier": it["identifier"]}
+            attr = html.escape(json.dumps(data, ensure_ascii=False), quote=True)
+            money = '<button type="button" data-field="amount">改金额</button>' if data["admin"] else ""
+            extra += (f'<td class="edit-actions" data-entry="{attr}">'
+                      f'<button type="button" data-field="content">编辑</button>{money}</td>')
         rows.append(
             "<tr><td class='num'>%s</td><td class='mono'>%s</td><td class='mono'>%s</td>"
             "<td title='%s'>%s</td><td>%s</td><td>%s</td><td class='num'>%s</td>"
@@ -631,6 +641,77 @@ def finance_filter_form(filters, options, active, board_url):
         f'<label>报销内容<input name="content" value="{content}" placeholder="输入内容关键词"></label>'
         '<div class="filter-actions"><button class="secondary ghost" type="submit">筛选</button>'
         f'{clear}</div></div></form>')
+
+
+EDIT_DIALOG = """
+<dialog id="entry-editor" aria-labelledby="edit-heading">
+  <form>
+    <h2 id="edit-heading"></h2>
+    <p class="dhint" id="edit-info"></p>
+    <div id="edit-fields">
+      <div class="drow"><label for="edit-status">开票状态</label><select id="edit-status">
+        <option>待开票</option><option>已开票</option><option>提交报销</option>
+        <option>已报销</option><option>无法开票</option>
+      </select></div>
+      <div class="drow"><label for="edit-content">报销内容</label>
+        <input id="edit-content" maxlength="200" required></div>
+    </div>
+    <div class="drow" id="edit-money"><label for="edit-amount">票面金额（元）</label>
+      <input id="edit-amount" type="number" required min="0.01" max="99999999" step="0.01"></div>
+    <p id="edit-error" role="alert"></p>
+    <div class="dactions"><button type="button" class="secondary" id="edit-cancel">取消</button>
+      <button class="action" type="submit" id="edit-save">保存</button></div>
+  </form>
+</dialog>
+<script>
+(() => {
+  const dialog = document.getElementById('entry-editor');
+  const field = key => document.getElementById('edit-' + key);
+  let row, money;
+  document.addEventListener('click', event => {
+    const button = event.target.closest('.edit-actions button');
+    if (!button) return;
+    row = JSON.parse(button.parentElement.dataset.entry);
+    money = button.dataset.field === 'amount';
+    field('heading').textContent = (money ? '修改金额 · ' : '编辑报销 · ') + row.identifier;
+    field('info').textContent = money ? row.content :
+      (row.amount == null ? '待补金额' : '票面金额 ¥' + row.amount.toFixed(2)) + ' · 仅管理员可修改金额';
+    field('fields').hidden = field('content').disabled = field('status').disabled = money;
+    field('money').hidden = field('amount').disabled = !money;
+    field('amount').value = row.amount ?? '';
+    field('content').value = row.content;
+    field('status').value = row.status;
+    field('error').textContent = '';
+    dialog.showModal();
+  });
+  field('cancel').onclick = () => dialog.close();
+  dialog.oncancel = event => { if (field('save').disabled) event.preventDefault(); };
+  dialog.querySelector('form').onsubmit = async event => {
+    event.preventDefault();
+    const patch = {revision: row.revision};
+    if (money) patch.amount = field('amount').value;
+    else {
+      if (field('content').value !== row.content) patch.content = field('content').value;
+      if (field('status').value !== row.status) patch.status = field('status').value;
+    }
+    if (Object.keys(patch).length === 1) return dialog.close();
+    field('save').disabled = field('cancel').disabled = true;
+    try {
+      const response = await fetch('/docs/api/finance/entries/' + row.id, {
+        method: 'PUT', headers: {'Content-Type':'application/json', 'X-Requested-With':'pi-knowledge'},
+        body: JSON.stringify(patch)
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ok) throw new Error(result.error || '保存失败，请刷新后重试');
+      location.reload();
+    } catch (error) {
+      field('error').textContent = error.message;
+      field('save').disabled = field('cancel').disabled = false;
+    }
+  };
+})();
+</script>
+"""
 
 
 def render(periods, records, today, ledger_name,
@@ -811,6 +892,10 @@ table.detail { min-width: 860px }
 .status.paid { background: #e0f4ea; color: #196441 }
 .status.blocked { background: #fce9e9; color: #96343e }
 footer { padding-block: 18px 32px; color: var(--board-muted); font-size: 12px }
+.edit-actions { white-space: nowrap }
+.edit-actions button { background: transparent; color: var(--board-accent); padding: 6px; border: 0; cursor: pointer }
+.edit-actions button:hover { text-decoration: underline }
+#edit-error { color: #96343e }
 #manual-dialog { box-shadow: 0 18px 55px #172c2726 }
 #manual-dialog h2 { font-size: 20px }
 .dhint { margin: 6px 0 16px; color: var(--board-muted); font-size: 12px }
@@ -889,7 +974,7 @@ footer { padding-block: 18px 32px; color: var(--board-muted); font-size: 12px }
     var on = false;
     try{on = localStorage.getItem(KEY_AUTO) === '1'}catch(e){}
     auto.checked = on;
-    if(on) setTimeout(function(){ location.reload() }, 60000);
+    if(on) setInterval(function(){ if(!document.querySelector('dialog[open]')) location.reload() }, 60000);
     auto.addEventListener('change', function(){
       try{localStorage.setItem(KEY_AUTO, auto.checked ? '1' : '0')}catch(e){}
       if(auto.checked) location.reload();
@@ -966,8 +1051,10 @@ footer { padding-block: 18px 32px; color: var(--board-muted); font-size: 12px }
     <button type="button" class="action" id="manual-save">登记</button>
   </div>
 </dialog>
+{{EDIT_DIALOG}}
 </body></html>
 """
+    page = page.replace("{{EDIT_DIALOG}}", EDIT_DIALOG if finance else "")
     filtered = "" if not active else "，筛选后 %d 条" % len(records)
     if finance:
         form = finance_filter_form(filters, options, active, board_url or "/docs/finance")

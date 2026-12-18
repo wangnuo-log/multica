@@ -1182,6 +1182,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
             if item_id and method == "DELETE":
                 kstore.remove_achievement(root, item_id)
                 return {"ok": True}
+        elif parts[:2] == ["finance", "entries"] and len(parts) == 3 and method == "PUT":
+            try:
+                return self._finance_service().edit(str(uuid.UUID(parts[2])), payload)
+            except ValueError as exc:
+                raise kstore.StoreError(str(exc)) from exc
         elif head == "finance" and parts == ["finance", "register"] and method == "POST":
             return self._ledger_add(payload, finance=self._finance_service())
         elif head == "ledger-entries":
@@ -1229,6 +1234,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
                         ("Content-Disposition", "attachment; filename=reimbursements.xlsx; filename*=UTF-8''" + filename),
                         ("X-Content-Type-Options", "nosniff"),
                     ))
+                admin = service.can_edit_amount()
+                for item in display_rows:
+                    issue = records[item["serial"]][1]
+                    item["edit"] = {"id": issue["id"], "revision": issue["revision"], "admin": admin}
                 page, _ = invoice_dashboard.build_records(
                     display_rows, "Multica 报销任务", today=today, filters=filters, finance=True,
                     board_url="/docs/finance" if path == "/docs/finance" else "/docs")

@@ -4036,6 +4036,12 @@ func (h *Handler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 	var rawFields map[string]json.RawMessage
 	json.Unmarshal(bodyBytes, &rawFields)
 
+	_, moving := rawFields["project_id"]
+	if !h.financeWriteAllowed(r, prevIssue, req.Description, moving || req.DescriptionBase != nil) {
+		writeError(w, http.StatusForbidden, "protected reimbursement fields")
+		return
+	}
+
 	if prevIssue.TriageState.Valid {
 		if field := triageLockedField(rawFields); field != "" {
 			writeIssueInTriage(w, field)
@@ -4993,6 +4999,11 @@ func (h *Handler) BatchUpdateIssues(w http.ResponseWriter, r *http.Request) {
 		})
 		if err != nil || !hidden.CanSeeProject(prevIssue.ProjectID) {
 			skip(issueID, "", "not_found", "issue not found in this workspace")
+			continue
+		}
+		_, moving := rawUpdates["project_id"]
+		if !h.financeWriteAllowed(r, prevIssue, req.Updates.Description, moving || propertyPlan != nil || req.Updates.Description != nil) {
+			skip(issueID, identifierOf(prevIssue), "forbidden", "protected reimbursement fields")
 			continue
 		}
 		identifier := identifierOf(prevIssue)

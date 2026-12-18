@@ -670,6 +670,10 @@ func (h *Handler) SetIssueProperty(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !h.financeWriteAllowed(r, issue, nil, true) {
+		writeError(w, http.StatusForbidden, "protected reimbursement fields")
+		return
+	}
 	userID, ok := requireUserID(w, r)
 	if !ok {
 		return
@@ -758,6 +762,10 @@ func (h *Handler) DeleteIssueProperty(w http.ResponseWriter, r *http.Request) {
 
 	issue, ok := h.loadIssueForUser(w, r, issueID)
 	if !ok {
+		return
+	}
+	if !h.financeWriteAllowed(r, issue, nil, true) {
+		writeError(w, http.StatusForbidden, "protected reimbursement fields")
 		return
 	}
 	userID, ok := requireUserID(w, r)
