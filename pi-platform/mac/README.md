@@ -1,23 +1,36 @@
 # Multica PI on Intel Macs
 
-Version 2 uses a bundled SwiftUI interface and an in-process SQLite store
+Version 2.1 bundles the shared React workspace and an in-process SQLite store
 on macOS 13 or later. Launch always enters the personal workspace. It does
 not need Docker, a running web server, a network or a Multica account.
-Team access and the optional WebKit compatibility window are separate.
+A nonpersistent WKWebView loads compiled assets from a local scheme. A
+message handler connects the in-memory API adapter to Swift. The personal
+window has no HTTP server and CSP blocks outgoing connections. The title
+bar opens native attachment tools and team sync. A separate compatibility
+window can open a full site with its own session.
+
+Issues, project lists and task details use the shared views. Local finance,
+calendar and knowledge pages render local records using the PI dashboard
+styles. Local operations cover a subset of server fields. Attachments,
+archiving and advanced edits remain in the native tools. Agents, workflows,
+integrations and collaborative editing require a server. Team board preview
+has a separate read-only message handler and only receives the selected
+snapshot. It cannot access the personal store or submit changes.
 
 ## Build
 
-On an Intel Mac with Swift and Command Line Tools, provide approved local
+On an Intel Mac with Swift, Command Line Tools, Node, pnpm and Python 3, provide approved local
 Linux amd64 release images for the five services named in images.sh, plus
 the matching PI workbench image built from pi-platform/Dockerfile. Use only
 redistributable, inspected images without business data or secrets. The
 private offline payload and signing credentials are outside the repository.
 
 ```bash
+pnpm --filter @multica/desktop... install --frozen-lockfile --ignore-scripts
 cd pi-platform/mac
 out=$(mktemp -d "$HOME/PI-build.XXXXXX")
 WORKBENCH_IMAGE=pi-workbench:local bash images.sh "$out"
-bash build.sh "$out" 2.0.0
+bash build.sh "$out" 2.1.0
 ```
 
 The resulting DMG contains an ad hoc signed app and an Applications link.
@@ -72,11 +85,17 @@ schema requires separate migration and restore testing.
 ## Verification
 
 Launch the installed binary with `--self-test` for an isolated local profile
-under Multica PI Offline QA. On an empty profile this seeds synthetic
-projects, tasks, comments, a graph, an expense, a calendar event and a
-result. A second invocation verifies persistence. Both runs capture the
-native views while switching to the team login and back. The test does
-not log into any server. Check the result and failure files and the PNGs.
+under Multica PI Web 2.1 QA. On first run this creates synthetic projects,
+tasks, status changes and comments through the renderer adapter. The fixture
+also adds a local expense and knowledge entry. A second invocation verifies
+persistence. Both runs check the rendered board and comment, compare a
+synthetic read-only team preview with the personal view, and capture PNGs.
+No team login is performed. Check result, failure and the PNGs. Run the
+adapter regression tests with Node 22 or newer using the following command.
+
+```bash
+node --test tests/renderer.test.mjs
+```
 
 For HTTP persistence tests, use a new private directory named check.
 Create a private credentials file containing a synthetic email and random

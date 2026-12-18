@@ -151,7 +151,7 @@ struct LocalView: View {
                 Graph(nodes:Array(filtered.prefix(10)),select:{ desk.open($0) })
                 if filtered.count > 10 { Text("图中显示前 10 项，可搜索缩小范围。").font(.caption) }
             }
-            if section == .tasks { board }
+            if section == .tasks { ScrollView(.horizontal) { board.frame(minWidth:1550) } }
             else if section == .calendar {
                 HStack(alignment:.top,spacing:20) {
                     DatePicker("",selection:$desk.day,displayedComponents:.date)
@@ -185,7 +185,7 @@ struct LocalView: View {
                 let rows = filtered.filter { $0.state == state }
                 VStack(alignment:.leading,spacing:12) {
                     HStack {
-                        Circle().fill([muted,ink,Color.green][i]).frame(width:9,height:9)
+                        Circle().fill([muted,ink,Color.green][i % 3]).frame(width:9,height:9)
                         Text(state).fontWeight(.semibold)
                         Text(String(rows.count)).foregroundColor(muted)
                         Spacer()

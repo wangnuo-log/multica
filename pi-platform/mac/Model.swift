@@ -138,3 +138,56 @@ final class Desk: ObservableObject {
         try ("\u{FEFF}" + lines.joined(separator:"\r\n")).write(to:url,atomically:true,encoding:.utf8)
     }
 }
+
+extension Desk {
+    func apply(_ kind: Section, _ id: String, _ sub: String, _ data: [String:Any]) throws -> Record {
+        let stamp = ISO8601DateFormatter().string(from:Date())
+        var row = Record(kind)
+        if !id.isEmpty {
+            guard let current = rows.first(where:{$0.id == id && $0.kind == kind && !$0.archived}),
+                  editing?.id != id else { throw Problem("资料不可用或正在编辑。") }
+            row = current
+        } else {
+            row.created = stamp
+            if kind == .tasks { row.number = rows.filter{$0.kind == .tasks}.count + 1 }
+        }
+        row.modified = stamp
+        if sub == "comments" {
+            guard let content = data["content"] as? String, !content.isEmpty else { throw Problem("评论为空") }
+            row.comments.append(content)
+        } else {
+            if let title = data["title"] as? String { row.title = title }
+            if data["description"] != nil { row.note = data["description"] as? String ?? "" }
+            if let status = data["status"] as? String {
+                if kind == .tasks {
+                    let states = ["todo":"待办","in_progress":"进行中","done":"已完成","backlog":"待规划",
+                                  "in_review":"审核中","blocked":"已阻塞","cancelled":"已取消"]
+                    guard let state = states[status] else { throw Problem("未知状态") }
+                    row.state = state
+                } else {
+                    row.phase = status
+                    row.state = status == "completed" ? "已完成" : status == "in_progress" ? "进行中" : "待办"
+                }
+            }
+            if data["project_id"] != nil { row.project = data["project_id"] as? String ?? "" }
+            if data["parent_issue_id"] != nil { row.parent = data["parent_issue_id"] as? String }
+            if data["assignee_id"] != nil { row.mine = data["assignee_id"] is String }
+            if data["icon"] != nil { row.icon = data["icon"] as? String }
+            if data["start_date"] != nil { row.start = data["start_date"] as? String }
+            if data["due_date"] != nil {
+                row.day = nil
+                if let date = data["due_date"] as? String, !date.isEmpty {
+                    let format = DateFormatter()
+                    format.locale = Locale(identifier:"en_US_POSIX")
+                    format.dateFormat = "yyyy-MM-dd"
+                    row.day = ISO8601DateFormatter().date(from:date) ?? format.date(from:String(date.prefix(10)))
+                    if row.day == nil { throw Problem("日期无效") }
+                }
+            }
+            if let priority = data["priority"] as? String { row.priority = priority }
+            if let position = data["position"] as? Double { row.position = position }
+        }
+        try save(row)
+        return row
+    }
+}

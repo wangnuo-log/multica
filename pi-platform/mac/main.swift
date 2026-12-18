@@ -5,7 +5,7 @@ import WebKit
 let fm = FileManager.default
 let qa = CommandLine.arguments.contains("--self-test")
 let site = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-    .appendingPathComponent(qa ? "Multica PI Offline QA" : "Multica PI")
+    .appendingPathComponent(qa ? "Multica PI Web 2.1 QA" : "Multica PI")
 let port = 24130
 let desktopVersion = Bundle.main.infoDictionary!["CFBundleShortVersionString"] as! String
 let resources = Bundle.main.resourceURL!
@@ -17,10 +17,11 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
                           styleMask: [.titled,.closable,.resizable,.miniaturizable],
                           backing: .buffered, defer: false)
     var web: WKWebView?
-    let home = NSWindow(contentRect:NSRect(x:0,y:0,width:1150,height:735),
+    let home = NSWindow(contentRect:NSRect(x:0,y:0,width:1150,height:660),
                         styleMask:[.titled,.closable,.resizable,.miniaturizable],
                         backing:.buffered,defer:false)
     var model: Desk?
+    var localUI: WebDesk?
     var busy = false
     var local = false
     var origin: URL { URL(string: local ? "https://127.0.0.1:\(port)" : "https://localhost:13130")! }
@@ -62,9 +63,9 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
         do {
             let desk = try Desk(directory:site)
             model = desk
-            let view = NSHostingView(rootView: DeskView(desk:desk,legacy:choose,updates:updates))
-            home.contentView = view
-            if qa { runChecks(desk, in:view) }
+            let ui = WebDesk(self,desk)
+            localUI = ui
+            if qa { runChecks(desk, in:ui.browser) }
         } catch { alert("无法打开个人资料库",error.localizedDescription) }
     }
 

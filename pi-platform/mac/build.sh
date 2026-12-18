@@ -2,13 +2,14 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 out=${1:?absolute build directory with images.tar.gz}
-version=${2:-2.0.0}
+version=${2:-2.1.0}
 work=$(mktemp -d "$out/build.XXXXXX")
 echo "$work"
 app="$work/disk/Multica PI.app"
 res="$app/Contents/Resources"
 mkdir -p "$app/Contents/MacOS" "$res" "$work/App.iconset"
-swiftc -target x86_64-apple-macos13 main.swift Library.swift Team.swift Model.swift Workspace.swift Editor.swift Collaboration.swift Checks.swift -o "$app/Contents/MacOS/MulticaPI"
+PI_UI_OUT="$res/ui" node ../../node_modules/vite/bin/vite.js build --config renderer/vite.config.mjs
+swiftc -target x86_64-apple-macos13 main.swift Library.swift Team.swift Model.swift Workspace.swift Editor.swift Collaboration.swift Checks.swift Assets.swift WebDesk.swift -o "$app/Contents/MacOS/MulticaPI"
 swift icon.swift "$work/App.iconset"
 iconutil -c icns "$work/App.iconset" -o "$res/App.icns"
 cp start.sh compose.json setup.py ../scripts/chat_archive.py "$out/images.txt" "$res/"

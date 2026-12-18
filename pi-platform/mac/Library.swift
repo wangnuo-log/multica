@@ -16,6 +16,7 @@ enum Section: String, CaseIterable, Codable, Identifiable {
     }
     var states: [String] {
         switch self {
+        case .tasks: return ["待办","进行中","已完成","待规划","审核中","已阻塞","已取消"]
         case .finance: return ["待开票","已开票","提交报销","已报销","无法开票"]
         case .results: return ["论文","专利","软件","其他"]
         case .knowledge: return ["词条","文献"]
@@ -29,6 +30,10 @@ struct Record: Identifiable, Codable, Equatable {
     var id = UUID().uuidString
     var kind: Section
     var title = ""
+    var number: Int?
+    var created, modified, priority, start, phase, parent, icon: String?
+    var position: Double?
+    var mine: Bool?
     var note = ""
     var state = ""
     var project = ""

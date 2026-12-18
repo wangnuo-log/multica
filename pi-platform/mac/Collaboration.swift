@@ -6,6 +6,7 @@ struct TeamView: View {
     @State private var email = ""
     @State private var password = ""
     @State private var confirm = false
+    @State private var preview = false
     @State private var forget = false
 
     var body: some View {
@@ -13,6 +14,7 @@ struct TeamView: View {
             HStack {
                 Text(desk.pane == .copy ? "离线副本" : "团队空间").font(.title.bold())
                 Spacer()
+                if desk.snapshot != nil { Button("打开团队看板") { preview = true } }
                 if desk.busy { ProgressView().controlSize(.small) }
                 if desk.pane == .team {
                     Button("完整工作台…",action:legacy).buttonStyle(.bordered)
@@ -43,6 +45,16 @@ struct TeamView: View {
             }
             Spacer(minLength:0)
         }.padding(26).disabled(desk.busy)
+        .sheet(isPresented:$preview) {
+            VStack {
+                HStack {
+                    Text("团队项目和任务 · 只读快照").font(.headline)
+                    Spacer()
+                    Button("返回团队同步") { preview = false }.keyboardShortcut(.cancelAction)
+                }.padding(.horizontal)
+                if let snapshot = desk.snapshot { TeamBoard(snapshot:snapshot) }
+            }.padding(.top).frame(width:980,height:545)
+        }
         .alert("移除此 Mac 上的团队离线副本？",isPresented:$forget) {
             Button("取消",role:.cancel) {}
             Button("移除",role:.destructive) {
