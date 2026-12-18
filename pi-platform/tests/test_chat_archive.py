@@ -1,3 +1,4 @@
+import datetime as dt
 import io
 import json
 import os
@@ -11,6 +12,7 @@ from uuid import uuid4
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import chat_archive as chat
 import chat_archive_sync as worker
+from chat_archive_migrate import migrate
 from task_archive import identity
 
 
@@ -44,6 +46,62 @@ class ArchiveTest(unittest.TestCase):
 
     def selection(self):
         return {'report.txt': self.index['files']['report.txt']['sha']}
+
+    def row(self, user, sid):
+        when = dt.datetime(2026, 12, 1, 18, tzinfo=dt.timezone.utc)
+        return (sid, user, when, 'title', 'member', 'Agent', None)
+
+    def test_readable_names_and_reserved_paths(self):
+        with chat.folder(self.root) as root:
+            rows = [self.row(self.u, str(uuid4())) for _ in range(3)]
+            rows.append(self.row(str(uuid4()), str(uuid4())))
+            paths = []
+            for row in rows:
+                key = chat.index_key(self.w, row[1], row[0])
+                path = worker.locate(root, self.w, row, key, {})
+                paths.append(path)
+                idx = chat.read_index(root, key)
+                self.assertEqual(worker.locate(root, self.w, row, key, idx), path)
+                chat.verify_path(root, key, idx)
+            name = '2026-12-02_Agent_title'
+            self.assertEqual(paths, [['member', name + suffix] for suffix in ('', '_02', '_03')]
+                             + [['member_02', name]])
+            with self.assertRaises(PermissionError):
+                chat.verify_path(root, key, {'path': paths[0]})
+            self.assertTrue((self.root / 'person' / 'chat' / 'private.txt').exists())
+
+    def test_migrate_retains_original_and_task_copy_identity(self):
+        row = self.row(self.u, self.sid)
+        key = chat.index_key(self.w, self.u, self.sid)
+        legacy = ['member-' + self.u, 'old-' + self.sid]
+        (self.root / 'person').rename(self.root / legacy[0])
+        (self.root / legacy[0] / 'chat').rename(self.root.joinpath(*legacy))
+        self.index['path'] = legacy
+        with chat.folder(self.root) as root:
+            chat.write_index(root, key, self.index)
+        self.assertEqual(self.copy(), 1)
+        target = self.base / 'migrated'
+        self.assertEqual(migrate(self.root, target, self.w, [row]), (1, 1))
+        with self.assertRaises(FileExistsError):
+            migrate(self.root, target, self.w, [row])
+        self.assertEqual((self.root.joinpath(*legacy) / 'report.txt').read_bytes(), b'report')
+        self.root = target
+        with chat.folder(target) as root:
+            self.index = chat.read_index(root, key)
+            self.assertEqual(worker.locate(root, self.w, row, key, self.index),
+                             ['member', '2026-12-02_Agent_title'])
+        self.assertEqual(self.copy(), 0)
+        self.assertEqual(self.copy({'private.txt': self.index['files']['private.txt']['sha']}), 1)
+
+    def test_existing_unmanaged_folder_is_never_adopted(self):
+        name = 'member'
+        (self.root / name).mkdir()
+        (self.root / name / 'existing').write_bytes(b'untouched')
+        with chat.folder(self.root) as root:
+            key = chat.index_key(self.w, self.u, self.sid)
+            path = worker.locate(root, self.w, self.row(self.u, self.sid), key, {})
+            self.assertEqual(path[0], 'member_02')
+        self.assertEqual((self.root / name / 'existing').read_bytes(), b'untouched')
 
     def test_select_repeat_then_whole_and_update(self):
         self.assertFalse(list(self.tasks.rglob('*.txt')))

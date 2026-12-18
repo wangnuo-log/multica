@@ -12,6 +12,7 @@ and start timestamp with the data when backing up or restoring this mount.
 import datetime as dt
 import hashlib
 import io
+import itertools
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -107,15 +108,64 @@ def work(db, workspace, sid, workdir, dest, files):
             walk(src, dest, files)
 
 
+OWNER = '.multica-owner'
+
+
+def reserve(parent, name, owner):
+    # mkdir also handles case and Unicode collisions on the host filesystem.
+    for number in itertools.count(1):
+        candidate = name if number == 1 else f'{name}_{number:02d}'
+        try:
+            os.mkdir(candidate, mode=0o700, dir_fd=parent)
+        except FileExistsError:
+            continue
+        with folder(parent, [candidate]) as fd:
+            write_index(fd, OWNER, owner)
+        return candidate
+
+
+def check_owner(fd, owner):
+    if read_index(fd, OWNER) != owner:
+        raise ValueError('archive folder ownership mismatch')
+
+
+def locate(root, workspace, row, key, index):
+    sid, uid, created, title, user, agent, _ = row
+    if key != index_key(workspace, uid, sid):
+        raise ValueError('archive identity mismatch')
+    owner = f'.user-{workspace}-{uid}'
+    username = read_index(root, owner)
+    if username is None:
+        if 'path' in index:
+            raise ValueError('migrate existing chat folders before syncing')
+        username = reserve(root, label(user), owner)
+        write_index(root, owner, username)
+    with folder(root, [username]) as parent:
+        check_owner(parent, owner)
+        if 'path' not in index:
+            date = created.astimezone(dt.timezone(dt.timedelta(hours=8))).date()
+            name = f'{date}_{label(agent)}_{label(title)}'
+            # Leave room for suffixes on filesystems with 255-byte components.
+            name = name.encode()[:236].decode(errors='ignore')
+            session = reserve(parent, name, key)
+            index['path'] = [username, session]
+            # Persist the reservation even if reading an attachment fails.
+            write_index(root, key, {'path': index['path'], 'pending': True})
+        if len(index['path']) != 2 or index['path'][0] != username:
+            raise ValueError('archive user mismatch')
+        with folder(parent, [index['path'][1]]) as fd:
+            check_owner(fd, key)
+    return index['path']
+
+
 def snapshot(db, workspace, row, root, key):
     sid, uid, created, title, user, agent, workdir = row
-    date = created.astimezone(dt.timezone(dt.timedelta(hours=8))).date()
     index = read_index(root, key) or {}
-    if 'path' not in index:
-        index['path'] = [f'{label(user)}-{uid}', f'{date}_{label(agent)[:15]}_{label(title)[:22]}-{sid}']
+    locate(root, workspace, row, key, index)
+    index.pop('pending', None)
     files = index.setdefault('files', {})
     warnings = index['warnings'] = []
-    with folder(root, index['path'], True) as dest:
+    with folder(root, index['path']) as dest:
         for name in ('上传附件', '生成文件', '工作文件'):
             with folder(dest, [name], True):
                 pass
@@ -166,7 +216,7 @@ def sync(db, root, workspace):
     requests = {name for name in os.listdir(root) if name.startswith(prefix)
                 and re.fullmatch(r'[a-f0-9-]{36}-[a-f0-9-]{36}', name[len(prefix):])}
     ids = [UUID(name[-36:]) for name in requests]
-    for row in db.execute(SESSIONS, (workspace, since, ids)).fetchall():
+    for row in db.execute(SESSIONS + " ORDER BY s.created_at, s.id", (workspace, since, ids)).fetchall():
         sid, user, created = row[:3]
         key = index_key(workspace, user, sid)
         if created < dt.datetime.fromisoformat(since) and key not in requests:

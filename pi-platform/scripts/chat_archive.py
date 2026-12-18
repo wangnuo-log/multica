@@ -96,6 +96,17 @@ def write_index(root, key, data):
     atomic(root, key, io.BytesIO(json.dumps(data, ensure_ascii=False).encode()))
 
 
+def verify_path(root, key, index):
+    user, session = index['path']
+    owner = '.user-' + key[len('.chat-'):-37]
+    with folder(root, [user]) as parent:
+        if read_index(parent, '.multica-owner') != owner:
+            raise PermissionError
+        with folder(parent, [session]) as fd:
+            if read_index(fd, '.multica-owner') != key:
+                raise PermissionError
+
+
 def authorize(api, workspace, user, session):
     row = api('/api/chat/sessions/' + str(UUID(session)))
     if ((row['workspace_id'], row['creator_id'], row['id']) != (workspace, user, session)
@@ -149,6 +160,10 @@ def handle(handler, path, api, workspace, user, with_body):
         key = index_key(workspace, user, sid)
         with folder(base) as root:
             index = read_index(root, key)
+            if index and index.get('pending'):
+                index = {}
+            if index:
+                verify_path(root, key, index)
             if path == SHARE:
                 length = int(handler.headers.get('Content-Length', 0))
                 if not 0 < length <= 1048576 or handler.headers.get_content_type() != 'application/json':
