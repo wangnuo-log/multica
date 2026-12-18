@@ -1,0 +1,300 @@
+import SwiftUI
+
+let ink = Color(red:0.21,green:0.32,blue:0.80)
+let paper = Color(red:0.963,green:0.968,blue:0.983)
+let muted = Color(red:0.34,green:0.39,blue:0.49)
+
+struct DeskView: View {
+    @ObservedObject var desk: Desk
+    let legacy: () -> Void
+    let updates: () -> Void
+
+    var body: some View {
+        HStack(spacing:0) {
+            sidebar
+            Divider()
+            VStack(spacing:0) {
+                if desk.pane == .personal { LocalView(desk:desk) }
+                else { TeamView(desk:desk,legacy:legacy) }
+                if !desk.error.isEmpty || !desk.notice.isEmpty {
+                    Divider()
+                    HStack {
+                        Text(desk.error.isEmpty ? desk.notice : desk.error)
+                            .foregroundColor(desk.error.isEmpty ? ink : .red)
+                        Spacer()
+                        Button("关闭") { desk.error = ""; desk.notice = "" }.buttonStyle(.plain)
+                    }.padding(12)
+                }
+            }.frame(maxWidth:.infinity,maxHeight:.infinity).background(Color.white)
+        }
+        .font(.system(size:14)).tint(ink).preferredColorScheme(.light)
+        .sheet(item:$desk.editing) { Editor(desk:desk, item:$0) }
+        .sheet(item:$desk.detail) { Detail(desk:desk, item:$0) }
+        .sheet(isPresented:$desk.compose) { Composer(desk:desk) }
+    }
+
+    func nav(_ name: String, _ symbol: String, _ active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action:action) {
+            HStack(spacing:11) {
+                Image(systemName:symbol).frame(width:18)
+                Text(name).fontWeight(active ? .semibold : .regular)
+                Spacer()
+            }
+            .foregroundColor(active ? ink : muted)
+            .padding(.horizontal,12).frame(height:37)
+            .background(active ? ink.opacity(0.10) : Color.clear).cornerRadius(8)
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(desk.busy)
+    }
+
+    var sidebar: some View {
+        VStack(alignment:.leading,spacing:4) {
+            HStack(spacing:10) {
+                Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:40,height:40)
+                Text("Multica PI").font(.system(size:19,weight:.bold))
+            }.padding(.bottom,16)
+            Group {
+            Text("我的电脑").font(.caption).foregroundColor(muted).padding(8)
+            ForEach(Section.allCases) { area in
+                nav(area.rawValue,area.symbol,desk.pane == .personal && desk.section == area) {
+                    desk.switchTo(.personal,area)
+                }
+            }
+            Divider().padding(.vertical,12)
+            Text("协作").font(.caption).foregroundColor(muted).padding(8)
+            }
+            nav("团队空间","person.2",desk.pane == .team) { desk.switchTo(.team) }
+            if desk.copy != nil {
+                nav("离线副本","arrow.down.circle",desk.pane == .copy) { desk.switchTo(.copy) }
+            }
+            Spacer()
+            Menu {
+                Button("打开旧版完整工作台…",action:legacy)
+                Button("检查更新…",action:updates)
+                Button("显示本机资料库") {
+                    NSWorkspace.shared.activateFileViewerSelecting([site.appendingPathComponent("library.sqlite")])
+                }
+            } label: { Label("设置与兼容工具",systemImage:"gearshape") }.menuStyle(.borderlessButton)
+            Divider().padding(.vertical,8)
+            Label(desk.pane == .personal ? "仅保存在本机" : desk.pane == .copy ? "只读副本" : "按需连接",
+                  systemImage:desk.pane == .personal ? "lock" : "arrow.triangle.2.circlepath")
+                .font(.caption).foregroundColor(muted).padding(.leading,6)
+        }.padding(.horizontal,15).padding(.vertical,20).frame(width:196).background(paper)
+    }
+}
+
+struct LocalView: View {
+    @ObservedObject var desk: Desk
+    var section: Section { desk.section }
+    var createLabel: String {
+        switch section {
+        case .calendar: return "新建日程"
+        case .knowledge: return "添加节点"
+        case .finance: return "登记支出"
+        case .results: return "登记成果"
+        default: return "新建" + section.rawValue
+        }
+    }
+    var filtered: [Record] {
+        desk.rows.filter { item in
+            let belongs = section == .calendar
+                ? item.day.map { Calendar.current.isDate($0,inSameDayAs:desk.day) } == true
+                : item.kind == section
+            return belongs && item.archived == desk.archived &&
+                (desk.project.isEmpty || desk.project == item.project) &&
+                (desk.search.isEmpty || [item.title,item.note,item.category,item.state].joined().localizedCaseInsensitiveContains(desk.search))
+        }
+    }
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:18) {
+            HStack {
+                VStack(alignment:.leading,spacing:6) {
+                    Text("个人空间   /   本机").font(.caption).foregroundColor(muted)
+                    Text(section.rawValue).font(.system(size:27,weight:.bold))
+                }
+                Spacer()
+                Menu {
+                    Button(desk.archived ? "返回当前记录" : "查看已归档") { desk.archived.toggle() }
+                    Button("导出当前列表为 CSV…") {
+                        do { try desk.export(filtered) } catch { desk.error = error.localizedDescription }
+                    }
+                } label: { Image(systemName:"ellipsis.circle") }.menuStyle(.borderlessButton).fixedSize()
+                Button {
+                    var new = Record(section)
+                    new.project = desk.project
+                    if section == .calendar { new.day = desk.day }
+                    desk.editing = new
+                } label: { Label(createLabel, systemImage:"plus") }
+                    .buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut("n")
+            }
+            if !desk.tabIDs.isEmpty { tabs }
+            HStack {
+                HStack {
+                    Image(systemName:"magnifyingglass").foregroundColor(muted)
+                    TextField("搜索名称、说明或状态",text:$desk.search).textFieldStyle(.plain)
+                }.padding(9).background(paper).cornerRadius(8).frame(maxWidth:300)
+                Spacer()
+                if section != .projects {
+                    Picker("",selection:$desk.project) {
+                        Text("全部项目").tag("")
+                        ForEach(desk.projects) { Text($0.title).tag($0.id) }
+                    }.labelsHidden().frame(maxWidth:180)
+                }
+                if desk.archived { Text("已归档").foregroundColor(.orange) }
+            }
+            if section == .finance {
+                Text("合计 ¥" + String(format:"%.2f",filtered.reduce(0.0) { $0 + Double($1.cents)/100 }))
+                    .font(.title2.bold()).foregroundColor(ink)
+            }
+            if section == .knowledge && !filtered.isEmpty {
+                Graph(nodes:Array(filtered.prefix(10)),select:{ desk.open($0) })
+                if filtered.count > 10 { Text("图中显示前 10 项，可搜索缩小范围。").font(.caption) }
+            }
+            if section == .tasks { board }
+            else if section == .calendar {
+                HStack(alignment:.top,spacing:20) {
+                    DatePicker("",selection:$desk.day,displayedComponents:.date)
+                        .datePickerStyle(.graphical).labelsHidden().fixedSize()
+                    listing
+                }
+            } else { listing }
+            Spacer(minLength:0)
+        }.padding(26)
+    }
+
+    var tabs: some View {
+        ScrollView(.horizontal,showsIndicators:false) {
+            HStack {
+                ForEach(desk.tabIDs,id:\.self) { id in
+                    if let row = desk.rows.first(where: { $0.id == id }) {
+                        HStack {
+                            Button(row.title) { desk.open(row) }.lineLimit(1).frame(maxWidth:160)
+                            Button { desk.tabIDs.removeAll { $0 == id } } label: { Image(systemName:"xmark").font(.caption) }
+                        }.buttonStyle(.plain).foregroundColor(ink).padding(7).background(paper).cornerRadius(6)
+                    }
+                }
+            }
+        }.fixedSize(horizontal:false,vertical:true)
+    }
+
+    var board: some View {
+        HStack(alignment:.top,spacing:12) {
+            ForEach(section.states.indices,id:\.self) { i in
+                let state = section.states[i]
+                let rows = filtered.filter { $0.state == state }
+                VStack(alignment:.leading,spacing:12) {
+                    HStack {
+                        Circle().fill([muted,ink,Color.green][i]).frame(width:9,height:9)
+                        Text(state).fontWeight(.semibold)
+                        Text(String(rows.count)).foregroundColor(muted)
+                        Spacer()
+                        Button {
+                            var task = Record(.tasks)
+                            task.state = state
+                            task.project = desk.project
+                            desk.editing = task
+                        } label: { Image(systemName:"plus") }.buttonStyle(.plain).help("新建任务")
+                    }.padding(5)
+                    ScrollView {
+                        LazyVStack(alignment:.leading,spacing:9) {
+                            ForEach(rows) { item in card(item) }
+                            if rows.isEmpty {
+                                Text(i == 0 && desk.rows.isEmpty ? "点击 + 添加第一项任务" : "暂无任务")
+                                    .font(.caption).foregroundColor(muted).frame(maxWidth:.infinity).padding(.vertical,24)
+                            }
+                        }
+                    }
+                }.padding(10).frame(maxWidth:.infinity,maxHeight:.infinity).background(paper).cornerRadius(12)
+            }
+        }
+    }
+
+    var listing: some View {
+        ScrollView {
+            LazyVStack(spacing:9) {
+                if filtered.isEmpty {
+                    VStack(spacing:14) {
+                        Image(systemName:section.symbol).font(.system(size:34)).foregroundColor(ink)
+                        Text(section == .calendar ? "当天没有日程或到期记录" : "暂无匹配记录")
+                        if section == .knowledge { Text("新建词条或文献，在编辑页关联其他节点。").font(.caption) }
+                    }.foregroundColor(muted).padding(60).frame(maxWidth:.infinity)
+                }
+                ForEach(filtered) { row in card(row) }
+            }.padding(1)
+        }.frame(maxWidth:.infinity)
+    }
+
+    func card(_ row: Record) -> some View {
+        Button { desk.open(row) } label: {
+            VStack(alignment:.leading,spacing:8) {
+                HStack {
+                    Text(row.title).fontWeight(.semibold).lineLimit(2)
+                    Spacer()
+                    if row.kind == .finance { Text("¥" + row.amount).monospacedDigit() }
+                }
+                if !row.note.isEmpty { Text(row.note).foregroundColor(muted).lineLimit(2) }
+                HStack {
+                    if section != .tasks { Text(row.state).foregroundColor(ink) }
+                    if let project = desk.projectNames[row.project] { Text(project).lineLimit(1) }
+                    if let day = row.day {
+                        Text(day,style:.date)
+                        if row.kind == .calendar { Text(day,style:.time) }
+                    }
+                    if !row.comments.isEmpty { Label(String(row.comments.count),systemImage:"bubble.left") }
+                    if !row.sent.isEmpty { Image(systemName:"paperplane.fill") }
+                }.font(.caption).foregroundColor(muted)
+                if row.kind == .projects {
+                    let tasks = desk.rows.filter { $0.kind == .tasks && !$0.archived && $0.project == row.id }
+                    let done = tasks.filter { $0.state == "已完成" }.count
+                    if !tasks.isEmpty {
+                        ProgressView(value:Double(done),total:Double(tasks.count))
+                        Text("已完成 \(done) / \(tasks.count) 项任务").font(.caption)
+                    }
+                }
+                if row.kind == .knowledge {
+                    ForEach(desk.rows.filter { row.links.contains($0.id) || $0.links.contains(row.id) }) { link in
+                        Label(link.title,systemImage:"link").font(.caption).foregroundColor(ink)
+                    }
+                }
+            }.padding(14).frame(maxWidth:.infinity,alignment:.leading).background(Color.white).cornerRadius(9)
+                .overlay(RoundedRectangle(cornerRadius:9).stroke(Color.gray.opacity(0.18))).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+}
+
+struct Graph: View {
+    let nodes: [Record]
+    let select: (Record) -> Void
+
+    func point(_ i: Int, _ size: CGSize) -> CGPoint {
+        if nodes.count == 1 { return CGPoint(x:size.width/2,y:size.height/2) }
+        let angle = Double(i)*2*Double.pi/Double(nodes.count)
+        return CGPoint(x:size.width/2 + (size.width/2-76)*cos(angle),
+                       y:size.height/2 + (size.height/2-34)*sin(angle))
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let size = geometry.size
+            ZStack {
+                Path { path in
+                    for (i,row) in nodes.enumerated() {
+                        for link in row.links {
+                            if let other = nodes.firstIndex(where: { $0.id == link }) {
+                                path.move(to:point(i,size))
+                                path.addLine(to:point(other,size))
+                            }
+                        }
+                    }
+                }.stroke(ink.opacity(0.38),lineWidth:1.8)
+                ForEach(nodes.indices,id:\.self) { i in
+                    Button { select(nodes[i]) } label: {
+                        Text(nodes[i].title).lineLimit(1).frame(width:106).padding(8)
+                            .foregroundColor(.white).background(nodes[i].state == "文献" ? Color.teal : ink).cornerRadius(16)
+                    }.buttonStyle(.plain).position(point(i,size)).help(nodes[i].title)
+                }
+            }
+        }.frame(height:218).background(paper).cornerRadius(12)
+    }
+}
