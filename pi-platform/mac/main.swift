@@ -65,7 +65,7 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
         window.center()
         window.isReleasedWhenClosed = false
         #if CLIENT_TRIAL
-        home.title = "Multica PI 2.4.2 · 连接试用版"
+        home.title = "Multica PI 2.4.3 · 真实连接版"
         #elseif PREVIEW
         home.title = "Multica PI 2.4.2 · 离线模拟试用"
         #else
@@ -80,7 +80,14 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
         do { try fm.createDirectory(at: site, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]) }
         catch { alert("无法建立站点目录", error.localizedDescription); return }
         do {
+            #if PREVIEW || LAYOUT_TEST
             let desk = try Desk(directory:site)
+            #else
+            let desk = try Desk(directory:site,catalog:qa ? [:] : ModelCatalog.read(ModelCatalog.localFile))
+            #endif
+            #if CLIENT_TRIAL
+            if !qa { desk.switchTo(.team) }
+            #endif
             model = desk
             #if PREVIEW || LAYOUT_TEST
             desk.api = Team(server:URL(string:"https://preview.invalid")!)

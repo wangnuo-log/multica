@@ -1,6 +1,6 @@
 # Multica PI on Intel Macs
 
-Version 2.4.2 starts in the native SwiftUI personal workspace (macOS 13+).
+Version 2.4.3 starts in the native SwiftUI personal workspace (macOS 13+).
 The local library and chat history open without Docker, a Multica login or
 a network. Online model calls still require a configured provider.
 The optional PI_WEB_DESK=1 build retains the bundled React workspace and
@@ -49,6 +49,12 @@ with the disclosure arrows or hide the list with the sidebar button.
 The ellipsis menu on a thread includes rename, milestone notes and a new
 conversation in the same folder. The model menu is below the input. The adjacent chart icon opens 模型与上下文:
 choose a remembered model or enter a model ID, then apply it to the next turn.
+On startup, connected builds also offer visible Codex models from the local
+models_cache.json in CODEX_HOME (default ~/.codex). The cached window is
+nominal. Cached models may be stale or unavailable to the current account.
+For Claude Code, a single-model result with contextWindow provides the last
+turn's reported window. Cache reads and conversation totals are displayed
+only for reported turns.
 Reported input/output token usage is saved with each completed turn. Missing
 usage, account balance, context limits and compaction status remain explicitly
 unavailable; character counts and attachment bytes are not token occupancy.
@@ -123,7 +129,7 @@ private offline payload and signing credentials are outside the repository.
 cd pi-platform/mac
 out=$(mktemp -d "$HOME/PI-build.XXXXXX")
 WORKBENCH_IMAGE=pi-workbench:local bash images.sh "$out"
-bash build.sh "$out" 2.4.2
+bash build.sh "$out" 2.4.3
 ```
 
 The resulting DMG contains an ad hoc signed app and an Applications link.
@@ -234,7 +240,7 @@ through all seven states; each column scrolls vertically. Project details and
 analysis milestones scroll within their content areas so input controls stay
 inside the window.
 
-`PI_PREVIEW=1 bash build.sh "$out" 2.4.2` creates a separate preview identity.
+`PI_PREVIEW=1 bash build.sh "$out" 2.4.3` creates a separate preview identity.
 Its window is titled `Multica PI 2.4.2 · 离线模拟试用` and it uses
 `~/Library/Application Support/Multica PI 2.4.2 Preview`. Open that app from
 its build folder to try it alongside the installed client. Do not drag a
@@ -250,18 +256,24 @@ runner cannot substitute for this GUI test.
 
 ## Isolated connected trial
 
-`PI_CLIENT_TRIAL=1 bash build.sh "$out" 2.4.2` builds a separate native app with
+`PI_CLIENT_TRIAL=1 bash build.sh "$out" 2.4.3` builds a separate native app with
 real CLI execution and team HTTPS requests. It uses
 `~/Library/Application Support/Multica PI 2.4.2 Connected Trial` and bundle ID
 `org.multicapi.local.connectedtrial242`; it never opens the installed app's
 personal library. It has no sample records or model account bundled. Open
 团队空间 → 连接设置 and supply your own trusted server origin, email and password.
+The connected build reuses the 2.4.2 connected trial directory. It starts
+on the team page and tests the default localhost address via GET /api/me
+without credentials. An HTTP 401 confirms reachability only. For other
+origins, click 检测连接 explicitly. Login automatically reads projects and
+recent tasks if the account belongs to exactly one workspace. Multiple
+workspaces require a selection. The client never reuses other apps' tokens.
 The complete team workbench opens the same server in a separate WebKit login.
 This mode omits Docker images and the legacy independent-site creation entry.
 Do not combine it with PI_PREVIEW or PI_WEB_DESK. The offline preview remains
 a different app/profile with synthetic replies and teams.
 
-Verification for 2.4.2 uses fake CLI events, a loopback HTTPS fixture and native
+Verification for 2.4.3 uses fake CLI events, a loopback HTTPS fixture and native
 SwiftUI layout snapshots. No real model call, account login, balance lookup,
 research data or team publication is part of those checks. Browser tests do
 not replace the native window checks. Real account interoperability and

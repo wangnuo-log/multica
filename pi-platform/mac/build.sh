@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 out=${1:?absolute build directory with images.tar.gz}
-version=${2:-2.4.2}
+version=${2:-2.4.3}
 work=$(mktemp -d "$out/build.XXXXXX")
 echo "$work"
 app="$work/disk/Multica PI.app"

@@ -25,9 +25,11 @@ import Foundation
             desk.chat.checkpoint("Private analysis")
             desk.server = "https://127.0.0.1:24131/"
             desk.switchTo(.team)
+            try await Team(server:Team.endpoint(desk.server)).probe()
             try await desk.login(credentials["email"]!,credentials["password"]!)
             guard let first = desk.spaces.first, let api = desk.api else { throw Problem("Missing workspace") }
-            print("PASS login")
+            precondition(desk.online?.space.id == first.id)
+            print("PASS unauthenticated probe, login and single space sync")
             try await desk.sync(first)
             guard let initial = desk.online, let project = initial.projects.first else { throw Problem("Missing project") }
             guard !initial.issues.contains(where: { $0.title == personal.title }) else { throw Problem("Private leak") }

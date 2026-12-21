@@ -60,6 +60,34 @@ struct AnalysisChat: Codable, Identifiable {
 
 struct TokenUsage: Codable {
     let input, output: Int
+    var cached: Int?
+    var contextWindow: Int?
+    var actualModel: String?
+}
+
+struct ModelCatalog: Decodable {
+    struct Entry: Decodable {
+        let slug, visibility: String
+        let context_window: Int?
+    }
+    let models: [Entry]
+
+    static func read(_ file: URL) -> [String:Int] {
+        guard let data = try? Data(contentsOf:file),
+              let catalog = try? JSONDecoder().decode(Self.self,from:data) else { return [:] }
+        var result = [String:Int]()
+        for entry in catalog.models where entry.visibility == "list" &&
+            entry.slug.range(of:#"^[A-Za-z0-9][A-Za-z0-9_./:+-]{0,127}$"#,options:.regularExpression) != nil {
+            result[entry.slug] = max(0,entry.context_window ?? 0)
+        }
+        return result
+    }
+
+    static var localFile: URL {
+        let root = ProcessInfo.processInfo.environment["CODEX_HOME"] ??
+            NSHomeDirectory() + "/.codex"
+        return URL(fileURLWithPath:root).appendingPathComponent("models_cache.json")
+    }
 }
 
 struct ChatEvents {
@@ -91,6 +119,9 @@ struct ChatEvents {
                    let input = data["input_tokens"] as? Int, let output = data["output_tokens"] as? Int,
                    input >= 0, output >= 0 {
                     usage = TokenUsage(input:input,output:output)
+                    if let cached = data["cached_input_tokens"] as? Int, (0...input).contains(cached) {
+                        usage?.cached = cached
+                    }
                 }
             }
             if type == "turn.failed" { failed = true }
@@ -108,6 +139,14 @@ struct ChatEvents {
                        let input = data["input_tokens"] as? Int, let output = data["output_tokens"] as? Int,
                        input >= 0, output >= 0 {
                         usage = TokenUsage(input:input,output:output)
+                        if let cached = data["cache_read_input_tokens"] as? Int, cached >= 0 {
+                            usage?.cached = cached
+                        }
+                        if let models = event["modelUsage"] as? [String:[String:Any]], models.count == 1,
+                           let entry = models.first, let limit = entry.value["contextWindow"] as? Int, limit > 0 {
+                            usage?.contextWindow = limit
+                            usage?.actualModel = entry.key
+                        }
                     }
                 }
                 else { failed = true }
@@ -124,6 +163,7 @@ struct ChatEvents {
 final class LocalChat: ObservableObject {
     private let directory: URL
     private let path: String
+    let catalog: [String:Int]
     private var process: Process?
     @Published private(set) var chats = [AnalysisChat]()
     @Published private(set) var activity = ""
@@ -182,7 +222,7 @@ final class LocalChat: ObservableObject {
 
     func models(_ engine: Engine) -> [String] {
         let names = chats.filter { $0.engine == engine }.flatMap { $0.choices ?? [] }
-        return Array(Set(names)).sorted()
+        return Set(names).union(engine == .codex ? Array(catalog.keys) : []).sorted()
     }
 
     func removeFile(_ file: URL) {
@@ -214,7 +254,8 @@ final class LocalChat: ObservableObject {
     private var stopping = false
     var current: AnalysisChat? { chats.first { $0.id == selected } }
 
-    init(directory: URL, path: String = Engine.searchPath) {
+    init(directory: URL, path: String = Engine.searchPath, catalog: [String:Int] = [:]) {
+        self.catalog = catalog
         self.directory = directory
         self.path = path
         do {

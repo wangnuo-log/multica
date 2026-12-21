@@ -19,6 +19,10 @@ token = secrets.token_hex(24)
 class Server(BaseHTTPRequestHandler):
     def respond(self):
         payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        if self.path == "/api/me" and not self.headers.get("Authorization"):
+            assert not payload and not self.headers.get("Cookie")
+            self.send_error(401)
+            return
         if self.path == "/auth/password":
             assert payload == credentials
             result = {"token": token}

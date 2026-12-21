@@ -140,51 +140,67 @@ struct ModelPanel: View {
                 Spacer()
                 Button("完成") { dismiss() }.buttonStyle(SecondaryAction())
             }
-            if let item = chat.current {
-                Text(item.engine.rawValue + " · 当前会话").foregroundColor(muted)
-                GroupBox("选择模型") {
-                    VStack(alignment:.leading,spacing:10) {
-                        Picker("已用模型",selection:$choice) {
-                            Text("工具默认").tag("")
-                            ForEach(Array(Set(chat.models(item.engine) + (choice.isEmpty ? [] : [choice]))).sorted(),id:\.self) {
-                                Text($0).tag($0)
+            ScrollView {
+                if let item = chat.current {
+                    Text(item.engine.rawValue + " · 当前会话").foregroundColor(muted)
+                    GroupBox("选择模型") {
+                        VStack(alignment:.leading,spacing:10) {
+                            Picker("模型列表",selection:$choice) {
+                                Text("工具默认").tag("")
+                                ForEach(Array(Set(chat.models(item.engine) + (choice.isEmpty ? [] : [choice]))).sorted(),id:\.self) {
+                                    Text($0).tag($0)
+                                }
                             }
-                        }
-                        TextField("模型 ID",text:$choice)
-                        LabeledContent("当前生效",value:item.model ?? "工具默认")
-                        Text("由当前 CLI 账号验证可用性，保存后下一轮生效。").font(.caption).foregroundColor(muted)
-                        HStack {
-                            Text(chat.message).font(.caption).foregroundColor(muted)
-                            Spacer()
-                            Button("应用模型") { chat.configure(title:item.alias ?? "",model:choice) }
-                                .disabled(chat.running).buttonStyle(.borderedProminent)
-                        }
-                    }.padding(8)
-                }
-                GroupBox("额度与用量") {
-                    VStack(alignment:.leading,spacing:10) {
-                        LabeledContent("账户剩余额度",value:"暂不可获取")
-                        Text("当前 CLI 未提供余额查询接口，请在模型服务商账户查看。").font(.caption).foregroundColor(muted)
-                        if let usage = item.turns.last?.usage {
-                            LabeledContent("最近一轮输入",value:"\(usage.input) tokens")
-                            LabeledContent("最近一轮输出",value:"\(usage.output) tokens")
-                            Text("来源：CLI 本轮回报；输入可含缓存，不能据此推算余额。").font(.caption).foregroundColor(muted)
-                        } else { LabeledContent("最近一轮用量",value:"工具未回报") }
-                    }.padding(8)
-                }
-                GroupBox("上下文") {
-                    VStack(alignment:.leading,spacing:10) {
-                        LabeledContent("本机会话",value:"\(item.turns.count) 轮 · \(item.turns.reduce(0) { $0 + $1.question.count + $1.answer.count }) 字")
-                        LabeledContent("本轮输入",value:"\(chat.draft.count) 字 · \(chat.references.count) 个附件")
-                        LabeledContent("附件正文",value:"\(chat.contents.joined().utf8.count) / 65,536 字节")
-                        ProgressView(value:Double(chat.contents.joined().utf8.count),total:65536).tint(ink)
-                            .accessibilityLabel("附件容量")
-                        LabeledContent("模型上下文上限",value:"暂不可获取")
-                        Text("字数不等于 token；CLI 还会管理历史与工具上下文，压缩情况尚未回报。").font(.caption).foregroundColor(muted)
-                    }.padding(8)
+                            TextField("模型 ID",text:$choice)
+                            LabeledContent("当前生效",value:item.model ?? "工具默认")
+                            if item.engine == .codex, !chat.catalog.isEmpty {
+                                Text("含本机 Codex 缓存的 \(chat.catalog.count) 个模型，实际权限以调用结果为准。").font(.caption).foregroundColor(muted)
+                            }
+                            Text("由当前 CLI 账号验证可用性，保存后下一轮生效。").font(.caption).foregroundColor(muted)
+                            HStack {
+                                Text(chat.message).font(.caption).foregroundColor(muted)
+                                Spacer()
+                                Button("应用模型") { chat.configure(title:item.alias ?? "",model:choice) }
+                                    .disabled(chat.running).buttonStyle(.borderedProminent)
+                            }
+                        }.padding(8)
+                    }
+                    GroupBox("额度与用量") {
+                        VStack(alignment:.leading,spacing:10) {
+                            let reports = item.turns.compactMap(\.usage)
+                            if !reports.isEmpty {
+                                LabeledContent("会话累计 · 已回报 \(reports.count) 轮",value:"输入 \(reports.reduce(0) { $0 + $1.input }) · 输出 \(reports.reduce(0) { $0 + $1.output }) tokens")
+                            }
+                            LabeledContent("账户剩余额度",value:"服务商未回报")
+                            Text("本客户端未接入余额查询，请在模型服务商账户查看。").font(.caption).foregroundColor(muted)
+                            if let usage = item.turns.last?.usage {
+                                LabeledContent("最近一轮输入",value:"\(usage.input) tokens")
+                                LabeledContent("最近一轮输出",value:"\(usage.output) tokens")
+                                if let cached = usage.cached {
+                                    LabeledContent("缓存读取",value:"\(cached) tokens")
+                                }
+                                Text("来源为 CLI 本轮回报，不能据此推算余额。").font(.caption).foregroundColor(muted)
+                            } else { LabeledContent("最近一轮用量",value:"工具未回报") }
+                        }.padding(8)
+                    }
+                    GroupBox("上下文") {
+                        VStack(alignment:.leading,spacing:10) {
+                            LabeledContent("本机会话",value:"\(item.turns.count) 轮 · \(item.turns.reduce(0) { $0 + $1.question.count + $1.answer.count }) 字")
+                            LabeledContent("本轮输入",value:"\(chat.draft.count) 字 · \(chat.references.count) 个附件")
+                            LabeledContent("附件正文",value:"\(chat.contents.joined().utf8.count) / 65,536 字节")
+                            ProgressView(value:Double(chat.contents.joined().utf8.count),total:65536).tint(ink)
+                                .accessibilityLabel("附件容量")
+                            if item.engine == .codex, let model = item.model, let limit = chat.catalog[model], limit > 0 {
+                                LabeledContent("模型标称窗口 · 本机缓存",value:"\(limit) tokens")
+                            } else if let last = item.turns.last?.usage, let limit = last.contextWindow {
+                                LabeledContent("上轮窗口 · " + (last.actualModel ?? "CLI"),value:"\(limit) tokens")
+                            } else { LabeledContent("模型上下文上限",value:"工具未回报") }
+                            Text("字数不等于 token；CLI 还会管理历史与工具上下文，压缩情况尚未回报。").font(.caption).foregroundColor(muted)
+                        }.padding(8)
+                    }
                 }
             }
-        }.padding(24).frame(width:490)
+        }.padding(24).frame(width:505,height:490)
         .onAppear { choice = chat.current?.model ?? "" }
     }
 }

@@ -37,11 +37,11 @@ final class Desk: ObservableObject {
         Dictionary(uniqueKeysWithValues: rows.filter { $0.kind == .projects }.map { ($0.id,$0.title) })
     }
 
-    init(directory: URL) throws {
+    init(directory: URL, catalog: [String:Int] = [:]) throws {
         personalURL = directory.appendingPathComponent("personal.json")
         addressFile = directory.appendingPathComponent("team-address")
         server = (try? String(contentsOf:addressFile,encoding:.utf8)) ?? Team.standard.absoluteString
-        chat = LocalChat(directory:directory.appendingPathComponent("LocalChats"))
+        chat = LocalChat(directory:directory.appendingPathComponent("LocalChats"),catalog:catalog)
         library = try Library(at:directory)
         rows = try library.all(Record.self)
         if FileManager.default.fileExists(atPath:personalURL.path) {
@@ -109,6 +109,8 @@ final class Desk: ObservableObject {
         teamEmail = email
         spaces = result
         online = nil
+        if let only = result.first, result.count == 1 { try await sync(only) }
+        if result.isEmpty { notice = "已登录，暂无可用空间。请查看团队邀请。" }
     }
 
     func sync(_ space: Workspace, refreshing: Bool = false) async throws {

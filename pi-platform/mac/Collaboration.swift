@@ -399,6 +399,21 @@ struct TeamLogin: View {
     @ObservedObject var desk: Desk
     @State private var email = ""
     @State private var password = ""
+    @State private var status = ""
+    @State private var checking = false
+
+    func probe() async {
+        guard !checking else { return }
+        let address = desk.server
+        checking = true
+        defer { checking = false }
+        do {
+            try await Team(server:Team.endpoint(address)).probe()
+            if desk.server == address { status = "HTTPS 可达 · 等待登录" }
+        } catch {
+            if desk.server == address { status = error.localizedDescription }
+        }
+    }
     var body: some View {
         VStack(spacing:15) {
             Spacer()
@@ -407,7 +422,12 @@ struct TeamLogin: View {
             Text("请核对服务器地址，登录信息会发送到该地址。").foregroundColor(muted)
             VStack(spacing:15) {
                 TextField("HTTPS 服务器地址",text:$desk.server)
-                    .onChange(of:desk.server) { _ in password = "" }
+                    .onChange(of:desk.server) { _ in password = ""; status = "" }
+                HStack {
+                    Button("检测连接") { Task { await probe() } }
+                        .buttonStyle(SecondaryAction()).disabled(checking)
+                    Text(checking ? "检测中…" : status).font(.caption).foregroundColor(muted)
+                }.frame(maxWidth:.infinity,alignment:.leading)
                 TextField("团队邮箱",text:$email)
                 SecureField("密码",text:$password)
             }
@@ -415,13 +435,18 @@ struct TeamLogin: View {
                 let value = password
                 password = ""
                 desk.error = ""
-                desk.run { try await desk.login(email,value) }
+                desk.run { try await desk.login(email.trimmingCharacters(in:.whitespacesAndNewlines),value) }
             }.buttonStyle(.borderedProminent).disabled(email.isEmpty || password.isEmpty).keyboardShortcut(.defaultAction)
             if desk.busy { ProgressView("正在连接…").controlSize(.small) }
             if !desk.error.isEmpty { Text(desk.error).font(.caption).foregroundColor(.red).fixedSize(horizontal:false,vertical:true) }
             Text("登录仅在本次运行中有效").font(.caption).foregroundColor(muted)
             Spacer()
-        }.controlSize(.large).frame(width:350).frame(maxWidth:.infinity)
+        }.controlSize(.large).frame(width:365).frame(maxWidth:.infinity)
+        #if !PREVIEW && !LAYOUT_TEST
+        .task {
+            if !qa && desk.server == Team.standard.absoluteString { await probe() }
+        }
+        #endif
     }
 
 }

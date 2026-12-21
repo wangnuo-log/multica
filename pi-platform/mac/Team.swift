@@ -115,6 +115,19 @@ final class Team {
         #endif
     }
 
+    func probe() async throws {
+        #if PREVIEW || LAYOUT_TEST
+        throw Problem("离线演示不连接真实服务。")
+        #else
+        var req = URLRequest(url:origin.appendingPathComponent("api/me"))
+        req.timeoutInterval = 6
+        let (_, response) = try await session.data(for:req)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 401 else {
+            throw Problem("未收到预期的未登录响应，请核对服务器地址。")
+        }
+        #endif
+    }
+
     func login(email: String, password: String) async throws -> [Workspace] {
         let login: Auth = try await request("auth/password", body: ["email":email,"password":password])
         token = login.token
