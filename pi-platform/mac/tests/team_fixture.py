@@ -9,6 +9,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 issues = []
+invite = "12345678-1111-4444-8888-123456789012"
+spaces = [{"id": "one", "name": "Synthetic"}]
 comments = []
 credentials = {"email": "tester@example.invalid", "password": secrets.token_hex(18)}
 token = secrets.token_hex(24)
@@ -22,9 +24,20 @@ class Server(BaseHTTPRequestHandler):
             result = {"token": token}
         else:
             assert self.headers["Authorization"] == "Bearer " + token
-            if self.path not in ("/api/me", "/api/workspaces"):
-                assert self.headers["X-Workspace-ID"] == "one"
-            if self.command == "POST":
+            space = self.headers.get("X-Workspace-ID")
+            if self.path == "/api/invitations":
+                result = [{"id": invite, "workspace_name": "Two"}]
+            elif self.path == f"/api/invitations/{invite}/accept":
+                assert self.command == "POST"
+                spaces.append({"id": "two", "name": "Two"})
+                result = {}
+            elif space == "two":
+                if self.command == "POST":
+                    self.send_error(403)
+                    return
+                result = {"/api/issues": {"issues": []}, "/api/projects": {"projects": []}}[self.path]
+            elif self.command == "POST":
+                assert space == "one"
                 if self.path == "/api/issues":
                     assert set(payload) == {"title", "description", "project_id"}
                     assert payload["title"].startswith("Shared QA ") and payload["description"] == "Approved text"
@@ -39,7 +52,7 @@ class Server(BaseHTTPRequestHandler):
                 assert not payload
                 result = {
                     "/api/me": {"id": "test"},
-                    "/api/workspaces": [{"id": "one", "name": "Synthetic"}],
+                    "/api/workspaces": spaces,
                     "/api/projects": {"projects": [{"id": "project", "title": "Test"}]},
                     "/api/issues": {"issues": issues},
                     "/api/issues/task/comments": comments,
@@ -68,7 +81,7 @@ def main():
                        cwd=tls, check=True)
         binary = root / "client"
         subprocess.run(["swiftc", "-D", "TEAM_FIXTURE", "Library.swift", "Team.swift", "LocalChat.swift",
-                        "Model.swift", "tests/TeamCheck.swift", "-o", str(binary)], check=True,
+                        "Model.swift", "Personal.swift", "tests/TeamCheck.swift", "-o", str(binary)], check=True,
                        cwd=Path(__file__).resolve().parent.parent)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(tls / "cert", tls / "key")

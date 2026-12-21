@@ -8,7 +8,7 @@ let qa = CommandLine.arguments.contains("--self-test")
 let site = URL(fileURLWithPath:ProcessInfo.processInfo.environment["PI_LAYOUT_OUTPUT"]!)
 #elseif PREVIEW
 let site = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-    .appendingPathComponent("Multica PI Layout Preview")
+    .appendingPathComponent("Multica PI 2.4 Preview")
 #else
 let site = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
     .appendingPathComponent(qa ? "Multica PI 2.3 QA" : "Multica PI")
@@ -62,7 +62,7 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
         window.center()
         window.isReleasedWhenClosed = false
         #if PREVIEW
-        home.title = "Multica PI · 布局试用"
+        home.title = "Multica PI 2.4 · 离线模拟试用"
         #else
         home.title = "Multica PI"
         #endif
@@ -77,6 +77,41 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
         do {
             let desk = try Desk(directory:site)
             model = desk
+            #if PREVIEW || LAYOUT_TEST
+            desk.api = Team(server:URL(string:"https://preview.invalid")!)
+            desk.spaces = [Workspace(id:"lab",name:"模拟课题组"),Workspace(id:"read",name:"模拟协作组（只读）")]
+            #endif
+            #if PREVIEW
+            if desk.rows.isEmpty {
+                var project = Record(.projects,"组会准备")
+                let folder = site.appendingPathComponent("文献资料")
+                try fm.createDirectory(at:folder,withIntermediateDirectories:true)
+                let sample = folder.appendingPathComponent("讨论提纲.txt")
+                if !fm.fileExists(atPath:sample.path) {
+                    try "模拟资料：整理本周文献与下周计划。".write(to:sample,atomically:true,encoding:.utf8)
+                }
+                project.analysisFolder = folder
+                try desk.save(project)
+                desk.chat.create(.codex,folder:folder,projectID:project.id)
+                desk.chat.configure(title:"整理组会材料",model:"demo-fast")
+                desk.chat.configure(title:"整理组会材料",model:"demo-local")
+                desk.chat.draft = "梳理组会材料"
+                desk.updatePersonal { $0.rules = [Routine(frequency:.manual),Routine(action:.review,frequency:.manual)] }
+                Task { await desk.chat.send() }
+            }
+            desk.switchTo(.chat)
+            #endif
+            if !qa {
+                desk.tick(Date())
+                Timer.scheduledTimer(withTimeInterval:30,repeats:true) { _ in
+                    Task { @MainActor in
+                        desk.tick(Date())
+                        if desk.personal.learning {
+                            desk.updatePersonal { $0.infer(desk.chat.chats,names:desk.projectNames) }
+                        }
+                    }
+                }
+            }
             teamAddress = { desk.server }
             #if WEB_DESK
             let ui = WebDesk(self,desk)
@@ -115,6 +150,9 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
     @objc func refresh() { if window.isKeyWindow { web?.reload() } }
 
     @objc func updates() {
+        #if PREVIEW || LAYOUT_TEST
+        alert("离线试用","此版本不连接外部服务。")
+        #else
         let volumes = fm.mountedVolumeURLs(includingResourceValuesForKeys: nil) ?? []
         let candidates = volumes.map { $0.appendingPathComponent("Multica PI.app") }.compactMap { url -> (String, URL)? in
             guard let bundle = Bundle(url: url), bundle.bundleIdentifier == Bundle.main.bundleIdentifier,
@@ -129,9 +167,13 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
             alert("发现新版 \(next.0)", "当前版本 \(desktopVersion)。请先备份站点目录和 Docker 数据卷，退出应用，再拖入应用程序替换旧版。")
             NSWorkspace.shared.activateFileViewerSelecting([next.1])
         } else { alert("安装盘没有更新版本", "当前版本 \(desktopVersion) · 安装盘 \(next.0)") }
+        #endif
     }
 
     @objc func choose() {
+        #if PREVIEW || LAYOUT_TEST
+        alert("离线试用","此版本不连接外部服务。")
+        #else
         guard !busy, !qa else { return }
         let exists = fm.fileExists(atPath: workspace.path)
         let a = NSAlert()
@@ -145,6 +187,7 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
         case .alertSecondButtonReturn: if exists { start(true) } else { setup() }
         default: return
         }
+        #endif
     }
 
     func setup() {
@@ -188,6 +231,9 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
     }
 
     func start(_ independent: Bool, _ credentials: [String:String] = [:]) {
+        #if PREVIEW || LAYOUT_TEST
+        alert("离线试用","此版本不连接外部服务。")
+        #else
         guard !busy, !qa else { return }
         if independent {
             origin = URL(string:"https://127.0.0.1:\(port)")!
@@ -228,6 +274,7 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
                 self.failed("请确认 Docker Desktop 已安装并完成设置，端口 \(port) 空闲，且数据卷可用。启动日志位于 \(site.path)/startup.log")
             }
         }
+        #endif
     }
 
     func load() {

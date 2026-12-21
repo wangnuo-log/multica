@@ -1,6 +1,6 @@
 # Multica PI on Intel Macs
 
-Version 2.3 starts in the native SwiftUI personal workspace (macOS 13+).
+Version 2.4 starts in the native SwiftUI personal workspace (macOS 13+).
 The local library and chat history open without Docker, a Multica login or
 a network. Online model calls still require a configured provider.
 The optional PI_WEB_DESK=1 build retains the bundled React workspace and
@@ -14,11 +14,18 @@ the folder only affects future chats. The project shows its threads,
 results and tasks. Use 来源对话 to reopen the corresponding conversation.
 Existing standalone chats stay independent.
 
-引用文件 selects local files for one turn. The app checks that each resolved
-path is a readable regular file inside the working directory at selection
-and again before launch. It passes relative names, not file contents, to
-the CLI. This is a focus hint, not an access restriction. The CLI may read
-other files and send data to its provider. File support depends on the CLI.
+The chat sidebar groups threads by project and working folder. Search by
+name or path. Rename a conversation or set a provider model ID below the
+input. IDs are remembered per engine and passed via --model. Availability
+depends on the provider account and CLI. Choose 工具默认 for the CLI default.
+
+添加文件 accepts up to eight nonempty UTF-8 files inside the working folder
+(64 KiB combined). Select a chip to inspect its contents or remove it with
+the cross. The app checks paths and compares contents again before launch.
+It submits the relative names and full text on stdin. The CLI may retain
+them in its session and may read other files in the directory. Removing
+a chip only affects an unsent request. The app saves reference names and
+model IDs in the history.
 Activity labels reflect observed CLI events, not estimated percentages.
 
 On completed project replies, 保存为项目成果 opens an editable local draft.
@@ -58,6 +65,24 @@ termination of the active command. Quitting ends foreground work. An
 unfinished turn is marked on reopen. No background worker or automatic
 replay is provided.
 
+## Personal automation and profile
+
+自动化 runs in the open app on launch and every 30 seconds. Daily and weekly
+rules use local time. A manual run counts toward the same one-attempt limit
+per rule per calendar day, including failed runs. Missed runs are eligible
+later that same day. The app does not run after quit. Work summaries snapshot
+current non-automated tasks into a local result. Progress checks create a
+task listing outstanding items. Meeting rules extract unchecked Markdown
+items from pasted notes. Custom reminders create a task with the supplied
+description. Open generated items from the run history to change status.
+
+我的画像 belongs to the current Mac library. Manual entries and confirmations
+take precedence. Optional learning counts nonempty chats by project and
+engine only. Deleting an inferred field suppresses that field. Clearing
+resets the profile and turns learning off. Profile data, rules, pasted
+notes and run links are stored locally in personal.json. They are never
+automatically included in a prompt or team publication.
+
 ## Build
 
 On an Intel Mac with Swift and Command Line Tools, provide approved local
@@ -72,7 +97,7 @@ private offline payload and signing credentials are outside the repository.
 cd pi-platform/mac
 out=$(mktemp -d "$HOME/PI-build.XXXXXX")
 WORKBENCH_IMAGE=pi-workbench:local bash images.sh "$out"
-bash build.sh "$out" 2.3.0
+bash build.sh "$out" 2.4.0
 ```
 
 The resulting DMG contains an ad hoc signed app and an Applications link.
@@ -97,6 +122,12 @@ readable after logout until removed or replaced by the Mac user. Team
 credentials are not stored by the native client. The compatibility window
 opens the configured server for team agents in a separate, nonpersistent
 WebKit session. Sign in there separately. Reopening starts a fresh session.
+
+Use 查看邀请 to accept pending invitations. Select a workspace to switch.
+In a chat choose 联合发布, select questions, answers or linked records and
+choose a workspace. Review the title, body and destination project before
+confirming. This creates a separate team issue under server access rules.
+Leaving team mode discards the pending selection.
 
 To share one personal task or result, choose it in the team composer. Review the
 title, supply a separate message and select a target project. Confirmation
@@ -153,10 +184,10 @@ rerun start.sh and repeat smoke.py with verify. Never use production data.
 To test the team API use a dedicated synthetic fixture from the preceding
 step. Compile the test executable separately. The fixture build accepts
 only the test server on 24131 with its matching TLS certificate. The test
-sends two synthetic issues and one comment and writes to the fixture directory.
+expects two synthetic workspaces, one pending invitation, read-only rejection in the second workspace and sends three synthetic issues and one comment and writes to the fixture directory.
 
 ```bash
-swiftc -D TEAM_FIXTURE Library.swift Team.swift LocalChat.swift Model.swift tests/TeamCheck.swift -o "$out/team-test"
+swiftc -D TEAM_FIXTURE Library.swift Team.swift LocalChat.swift Model.swift Personal.swift tests/TeamCheck.swift -o "$out/team-test"
 "$out/team-test" "$check"
 # Stop the synthetic server before exercising the cached copy.
 "$out/team-test" "$check" offline
@@ -170,11 +201,11 @@ through all seven states; each column scrolls vertically. Project details and
 analysis milestones scroll within their content areas so input controls stay
 inside the window.
 
-`PI_PREVIEW=1 bash build.sh "$out" 2.3.1` creates a separate preview identity.
-Its window is titled `Multica PI · 布局试用` and it uses
-`~/Library/Application Support/Multica PI Layout Preview`. Open that app from
+`PI_PREVIEW=1 bash build.sh "$out" 2.4.0` creates a separate preview identity.
+Its window is titled `Multica PI 2.4 · 离线模拟试用` and it uses
+`~/Library/Application Support/Multica PI 2.4 Preview`. Open that app from
 its build folder to try it alongside the installed client. Do not drag a
-preview over the installed app. The preview does not import personal data.
+preview over the installed app. The native preview skips Docker assets and DMG creation. It simulates model replies and two teams in memory. Real API calls, CLI launches and legacy tools are disabled. The preview does not import personal data.
 
 On a logged-in macOS desktop, `bash tests/layout.sh /absolute/new/output`
 compiles a minimal native test app and seeds a unique synthetic library. It

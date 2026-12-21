@@ -29,6 +29,19 @@ import Foundation
             }
             for engine in Engine.allCases {
                 local.create(engine,folder:folder,projectID:project.id)
+                local.configure(title:"Example",model:"fixture")
+                local.selectFiles([file])
+                local.removeFile(file)
+                local.configure(title:"Example",model:"other")
+                precondition(local.models(engine) == ["fixture","other"])
+                local.configure(title:"Example",model:"fixture")
+                precondition(local.contents.isEmpty)
+                local.selectFiles([file])
+                try "changed".write(to:file,atomically:true,encoding:.utf8)
+                local.draft = "research"
+                await local.send()
+                precondition(local.current!.turns.isEmpty)
+                try "file body".write(to:file,atomically:true,encoding:.utf8)
                 local.selectFiles([file])
                 local.draft = "research"
                 await local.send()
@@ -48,7 +61,7 @@ import Foundation
         } else {
             let project = desk.projects.first!
             precondition(project.analysisFolder?.lastPathComponent == "project space")
-            precondition(local.chats.count == 2 && local.chats.allSatisfy { $0.projectID == project.id })
+            precondition(local.chats.count == 2 && local.chats.allSatisfy { $0.projectID == project.id && $0.title == "Example" && $0.model == "fixture" })
             let children = desk.rows.filter { $0.project == project.id }
             precondition(children.count == 2 && children.allSatisfy { $0.sourceChat == local.current?.id })
             precondition(children.contains { $0.kind == .results && $0.note == "Edited" })

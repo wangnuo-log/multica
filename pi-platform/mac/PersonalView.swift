@@ -1,0 +1,194 @@
+import SwiftUI
+
+struct PersonalView: View {
+    @ObservedObject var desk: Desk
+    @State private var editingRule: Routine?
+    @State private var editingTrait: Trait?
+    @State private var clear = false
+    @State private var removing: Trait?
+    var profile: Bool { desk.pane == .profile }
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:18) {
+            HStack {
+                Text(profile ? "我的画像" : "自动化").font(.title.bold())
+                Spacer()
+                if profile {
+                    Button("清空画像…") { clear = true }
+                    Button("添加偏好") { editingTrait = Trait(field:"研究方向",value:"") }
+                        .buttonStyle(.borderedProminent)
+                } else {
+                    Button("查看任务") { desk.switchTo(.personal,.tasks) }
+                    Button("新建自动化") { editingRule = Routine() }.buttonStyle(.borderedProminent)
+                }
+            }
+            if profile {
+                Toggle("自动学习常用项目和工具",isOn:Binding(get:{ desk.personal.learning },set:{ value in
+                    desk.updatePersonal {
+                        $0.learning = value
+                        $0.infer(desk.chat.chats,names:desk.projectNames)
+                    }
+                })).toggleStyle(.switch)
+                Text("仅属于当前 Mac 用户。只统计会话数量，不分析正文。画像不会发送给模型或团队。").foregroundColor(muted)
+            } else {
+                Text("按本机时间运行，每条规则每天最多一次，手动运行也计入。退出后暂停，当天重开会补跑。").foregroundColor(muted)
+            }
+            Divider()
+            ScrollView {
+                LazyVStack(alignment:.leading,spacing:14) {
+                    if profile {
+                        if desk.personal.traits.isEmpty { Text("还没有画像。可手动填写偏好，或开启本机统计。") }
+                        ForEach(desk.personal.traits) { trait in
+                            VStack(alignment:.leading,spacing:9) {
+                                HStack {
+                                    Text(trait.field).font(.headline)
+                                    Text(trait.confirmed ? "本人确认" : "本机推断").foregroundColor(ink)
+                                    Spacer()
+                                    Button(trait.confirmed ? "编辑" : "核对并确认") { editingTrait = trait }
+                                    Button("删除") { removing = trait }
+                                }
+                                Text(trait.value).textSelection(.enabled)
+                                Text(trait.evidence + " · " + trait.date.formatted()).font(.caption).foregroundColor(muted)
+                            }.padding(16).background(paper).cornerRadius(12)
+                        }
+                    } else {
+                        if desk.personal.rules.isEmpty { Text("新建一条规则，生成工作摘要、检查进度或整理会议待办。") }
+                        ForEach(desk.personal.rules) { rule in
+                            ruleCard(rule)
+                        }
+                    }
+                }
+            }
+        }.padding(26).buttonStyle(SecondaryAction())
+        .sheet(item:$editingRule) { RuleEditor(desk:desk,rule:$0) }
+        .sheet(item:$editingTrait) { TraitEditor(desk:desk,trait:$0) }
+        .alert("清空画像并关闭自动学习？",isPresented:$clear) {
+            Button("取消",role:.cancel) {}
+            Button("清空",role:.destructive) { desk.updatePersonal { $0.clearProfile() } }
+        } message: { Text("原始对话、任务和项目会保留。") }
+        .alert(item:$removing) { trait in
+            Alert(title:Text("删除这条画像？"),primaryButton:.destructive(Text("删除")) {
+                desk.updatePersonal {
+                    $0.traits.removeAll { $0.id == trait.id }
+                    $0.hidden.insert(trait.field)
+                }
+            },secondaryButton:.cancel(Text("取消")))
+        }
+    }
+
+    func ruleCard(_ rule: Routine) -> some View {
+        let history = desk.personal.runs.filter { $0.routine == rule.id }
+        let weekday = rule.frequency == .weekly ? Calendar.current.shortWeekdaySymbols[rule.weekday-1] : ""
+        let time = rule.frequency == .manual ? "" : rule.time.formatted(date:.omitted,time:.shortened)
+        return VStack(alignment:.leading,spacing:10) {
+            HStack {
+                Text(rule.name).font(.headline)
+                Spacer()
+                Button("编辑") { editingRule = rule }
+                Button("立即运行") { desk.execute(rule,at:Date()) }.disabled(!rule.enabled)
+                Toggle("启用",isOn:Binding(get:{ rule.enabled },set:{ value in
+                    desk.updatePersonal { data in
+                        if let i = data.rules.firstIndex(where:{ $0.id == rule.id }) { data.rules[i].enabled = value }
+                    }
+                })).toggleStyle(.switch)
+            }
+            Text([desk.projectNames[rule.project] ?? "全部项目",rule.action.rawValue,rule.frequency.rawValue,weekday,time]
+                .filter { !$0.isEmpty }.joined(separator:"  ·  ")).foregroundColor(muted)
+            if history.isEmpty { Text("尚未运行").font(.caption) }
+            ForEach(history) { run in
+                Divider()
+                Text(run.date.formatted() + "  ·  " + (run.error ?? "已生成 \(run.ids.count) 项"))
+                    .font(.caption).foregroundColor(run.error == nil ? muted : .red)
+                ForEach(run.ids,id:\.self) { id in
+                    if let row = desk.rows.first(where:{ $0.id == id }) {
+                        Button { desk.open(row) } label: {
+                            Label(row.title + "  ·  " + (row.archived ? "已归档" : row.state),
+                                  systemImage:row.state == "已完成" ? "checkmark.circle.fill" : "doc.text")
+                        }.buttonStyle(.plain).foregroundColor(ink)
+                    }
+                }
+            }
+        }.padding(16).background(paper).cornerRadius(12)
+    }
+}
+
+struct RuleEditor: View {
+    @ObservedObject var desk: Desk
+    @State var rule: Routine
+    @Environment(\.dismiss) var dismiss
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:14) {
+            Text("自动化设置").font(.title2.bold())
+            TextField("名称，留空使用动作名称",text:$rule.title)
+            Picker("动作",selection:$rule.action) {
+                ForEach(Routine.Action.allCases,id:\.self) { Text($0.rawValue).tag($0) }
+            }.onChange(of:rule.action) { if $0 == .meeting { rule.frequency = .manual } }
+            Picker("关联项目",selection:$rule.project) {
+                Text("不限项目").tag("")
+                ForEach(desk.projects) { Text($0.title).tag($0.id) }
+            }
+            Picker("触发方式",selection:$rule.frequency) {
+                ForEach(Routine.Frequency.allCases,id:\.self) { Text($0.rawValue).tag($0) }
+            }
+            if rule.frequency == .weekly {
+                Picker("日期",selection:$rule.weekday) {
+                    ForEach(1...7,id:\.self) { Text(Calendar.current.shortWeekdaySymbols[$0-1]).tag($0) }
+                }
+            }
+            if rule.frequency != .manual {
+                DatePicker("运行时间",selection:$rule.time,displayedComponents:.hourAndMinute)
+            }
+            if rule.action == .meeting || rule.action == .reminder {
+                Text(rule.action == .meeting ? "粘贴纪要，每行以 - [ ] 开头的内容生成一条待办" : "待办说明")
+                TextEditor(text:$rule.details).frame(height:95).border(Color.secondary.opacity(0.3))
+            } else {
+                Text(rule.action == .summary ? "把手动任务的当前状态汇总到成果。" : "生成一条检查待办，列出未完成的手动任务。")
+            }
+            HStack {
+                Spacer()
+                Button("取消") { dismiss() }
+                Button("保存") {
+                    desk.updatePersonal { data in
+                        if let i = data.rules.firstIndex(where:{ $0.id == rule.id }) { data.rules[i] = rule }
+                        else { data.rules.insert(rule,at:0) }
+                    }
+                    dismiss()
+                }.buttonStyle(.borderedProminent)
+            }
+        }.padding(24).frame(width:450)
+    }
+}
+
+struct TraitEditor: View {
+    @ObservedObject var desk: Desk
+    @State var trait: Trait
+    @Environment(\.dismiss) var dismiss
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:14) {
+            Text("核对个人偏好").font(.title2.bold())
+            Picker("维度",selection:$trait.field) {
+                ForEach(["研究方向","常用项目","常用工具","工作习惯","输出偏好"],id:\.self) { Text($0).tag($0) }
+            }.disabled(desk.personal.traits.contains { $0.id == trait.id })
+            TextField("填写偏好",text:$trait.value)
+            Text(trait.evidence).foregroundColor(muted)
+            HStack {
+                Spacer()
+                Button("取消") { dismiss() }
+                Button("确认保存") {
+                    desk.updatePersonal { data in
+                        if let original = data.traits.first(where:{ $0.id == trait.id }), original.value != trait.value {
+                            trait.evidence = "本人修订"
+                        }
+                        trait.confirmed = true
+                        trait.date = Date()
+                        data.traits.removeAll { $0.id == trait.id || (!$0.confirmed && $0.field == trait.field) }
+                        data.traits.insert(trait,at:0)
+                    }
+                    dismiss()
+                }.disabled(trait.value.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+            }
+        }.padding(24).frame(width:410)
+    }
+}

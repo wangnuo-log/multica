@@ -10,16 +10,18 @@ set -eu
 read -r question
 if [[ $question == research ]]; then
   extra=$(/bin/cat)
-  [[ $extra == *"• notes A.txt"* && $extra == *"Markdown"* && $extra != *"file body"* ]]
+  [[ $extra == *"• notes A.txt"* && $extra == *"Markdown"* && $extra == *"file body"* ]]
 fi
 id=12345678-1111-4444-8888-123456789012
 if [[ $0 == */codex ]]; then
   args="exec --sandbox read-only --skip-git-repo-check --json"
   [[ $question == first || $question == research ]] || args+=" resume $id"
+  [[ $question != research ]] || args+=" --model fixture"
   [[ $* == "$args -" ]]
 else
   args="-p --output-format stream-json --verbose --tools Read,Glob,Grep --allowedTools Read,Glob,Grep --permission-mode dontAsk"
   [[ $question == first || $question == research ]] || args+=" --resume $id"
+  [[ $question != research ]] || args+=" --model fixture"
   [[ $* == "$args" ]]
 fi
 case $question in
@@ -39,6 +41,8 @@ fi
 FAKE
 chmod +x "$out/bin/codex"
 cp "$out/bin/codex" "$out/bin/claude"
-swiftc Library.swift Team.swift LocalChat.swift Model.swift tests/ChatCheck.swift -o "$out/check"
+swiftc Library.swift Team.swift LocalChat.swift Model.swift Personal.swift tests/ChatCheck.swift -o "$out/check"
 "$out/check" "$out" seed
 "$out/check" "$out" reopen
+swiftc Library.swift Team.swift LocalChat.swift Model.swift Personal.swift tests/PersonalCheck.swift -o "$out/personal-check"
+"$out/personal-check" "$out/isolated"

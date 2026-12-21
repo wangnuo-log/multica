@@ -1,9 +1,11 @@
 import SwiftUI
 
-enum Pane: Equatable { case personal, team, copy, chat, research }
+enum Pane: Equatable { case personal, team, copy, chat, research, automation, profile }
 
 @MainActor
 final class Desk: ObservableObject {
+    let personalURL: URL
+    @Published var personal = Personal()
     let library: Library
     let chat: LocalChat
     private let addressFile: URL
@@ -25,6 +27,7 @@ final class Desk: ObservableObject {
     @Published var online: Snapshot?
     @Published var copy: Snapshot?
     @Published var compose = false
+    @Published var pendingText: String?
     var shareSource: Record?
     var api: Team?
     var snapshot: Snapshot? { pane == .copy ? copy : online }
@@ -34,16 +37,21 @@ final class Desk: ObservableObject {
     }
 
     init(directory: URL) throws {
+        personalURL = directory.appendingPathComponent("personal.json")
         addressFile = directory.appendingPathComponent("team-address")
         server = (try? String(contentsOf:addressFile,encoding:.utf8)) ?? Team.standard.absoluteString
         chat = LocalChat(directory:directory.appendingPathComponent("LocalChats"))
         library = try Library(at:directory)
         rows = try library.all(Record.self)
+        if FileManager.default.fileExists(atPath:personalURL.path) {
+            personal = try JSONDecoder().decode(Personal.self,from:Data(contentsOf:personalURL))
+        }
         copy = try library.all(Snapshot.self,team:true).first
     }
 
     func switchTo(_ mode: Pane, _ area: Section = .tasks) {
         error = ""
+        pendingText = nil
         shareSource = nil
         pane = mode
         section = area
@@ -94,7 +102,6 @@ final class Desk: ObservableObject {
     func login(_ email: String, _ password: String) async throws {
         let client = Team(server:try Team.endpoint(server))
         let result = try await client.login(email:email,password:password)
-        guard !result.isEmpty else { throw Problem("这个账号没有可用工作区。") }
         try client.origin.absoluteString.write(to:addressFile,atomically:true,encoding:.utf8)
         server = client.origin.absoluteString
         api = client
@@ -104,7 +111,12 @@ final class Desk: ObservableObject {
 
     func sync(_ space: Workspace) async throws {
         guard let api = api else { throw Problem("请先登录团队。") }
+        guard spaces.contains(where:{ $0.id == space.id }) else { throw Problem("无权访问该团队空间。") }
+        online = nil
+        detail = nil
+        search = ""
         let result = try await api.download(space)
+        guard self.api === api else { throw Problem("登录状态已变化。") }
         online = result
         project = ""
         notice = "已获取团队项目和最近任务"
@@ -119,11 +131,17 @@ final class Desk: ObservableObject {
 
     func send(_ title: String, note: String, project: String, source: Record?) async throws {
         guard let current = online, let api = api, pane == .team else { throw Problem("请先连接团队。") }
+        guard spaces.contains(where:{ $0.id == current.space.id }), current.user == api.user,
+              project.isEmpty || current.projects.contains(where:{ $0.id == project }) else {
+            throw Problem("目标项目不属于当前团队空间。")
+        }
         let key = api.origin == Team.standard ? current.space.id : api.origin.absoluteString + "|" + current.space.id
         if let source = source, rows.first(where: { $0.id == source.id })?.sent[key] != nil {
             throw Problem("这条记录已发送到该工作区。")
         }
         let result = try await api.send(space:current.space,project:project,title:title,note:note)
+        guard self.api === api, online?.space.id == current.space.id else { throw Problem("已切换空间，请核对原空间的发送结果。") }
+        pendingText = nil
         online?.issues.insert(result,at:0)
         if var row = source {
             row.sent[key] = result.identifier ?? result.id

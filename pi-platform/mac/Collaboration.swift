@@ -3,6 +3,8 @@ import SwiftUI
 struct TeamView: View {
     @ObservedObject var desk: Desk
     let legacy: () -> Void
+    @State private var invitations = [Invitation]()
+    @State private var joining: Invitation?
     @State private var email = ""
     @State private var password = ""
     @State private var confirm = false
@@ -19,7 +21,16 @@ struct TeamView: View {
                 #endif
                 if desk.busy { ProgressView().controlSize(.small) }
                 if desk.pane == .team {
-                    if desk.api != nil {
+                    #if PREVIEW || LAYOUT_TEST
+                    Text("离线模拟 · 发布内容仅本次运行可见").foregroundColor(muted)
+                    #else
+                    if let api = desk.api {
+                        Button("查看邀请") {
+                            desk.run {
+                                invitations = try await api.invitations()
+                                if invitations.isEmpty { desk.notice = "暂无待接受邀请" }
+                            }
+                        }
                         Button("团队智能体与完整工作台") { desktop.start(false) }
                             .help("打开同一服务器的网页，需单独登录。")
                         Button("退出团队") { desk.signOut() }
@@ -28,8 +39,30 @@ struct TeamView: View {
                             Label("完整工作台",systemImage:"macwindow").foregroundColor(ink)
                         }.buttonStyle(.plain)
                     }
+                #endif
                 } else {
                     Button("移除离线副本…") { forget = true }
+                }
+            }
+            if let api = desk.api, !invitations.isEmpty {
+                Menu("加入受邀空间") {
+                    ForEach(invitations) { invite in
+                        Button(invite.workspace_name) { joining = invite }
+                    }
+                }.frame(width:180).alert(item:$joining) { invite in
+                    Alert(title:Text("确认加入 " + invite.workspace_name + "？"),
+                          primaryButton:.default(Text("加入")) {
+                            desk.run {
+                                desk.spaces = try await api.accept(invite)
+                                invitations = []
+                            }
+                          },secondaryButton:.cancel(Text("取消")))
+                }
+            }
+            if desk.pendingText != nil {
+                HStack {
+                    Text("已选本机内容 · 选择目标空间后预览").foregroundColor(ink)
+                    Button("放弃草稿") { desk.pendingText = nil }
                 }
             }
             if desk.pane == .team && !desk.spaces.isEmpty {
@@ -43,17 +76,17 @@ struct TeamView: View {
                         Button("同步最新") { desk.run { try await desk.sync(space) } }
                         Button("保存离线副本") { confirm = true }
                         Spacer()
-                        Button("向团队发任务…") { desk.compose = true }.buttonStyle(.borderedProminent)
+                        Button(desk.pendingText == nil ? "向团队发任务…" : "预览联合发布…") { desk.compose = true }.buttonStyle(.borderedProminent)
                     } else { Text("选择后读取团队项目和任务，不上传本机数据。").foregroundColor(muted) }
                 }
             }
             if let snapshot = desk.snapshot {
                 content(snapshot)
-            } else if desk.spaces.isEmpty && desk.pane == .team {
+            } else if desk.api == nil && desk.pane == .team {
                 login
             }
             Spacer(minLength:0)
-        }.padding(26).disabled(desk.busy)
+        }.padding(26).buttonStyle(SecondaryAction()).disabled(desk.busy)
         #if WEB_DESK
         .sheet(isPresented:$preview) {
             VStack {
@@ -154,7 +187,7 @@ struct Composer: View {
     var summary: String {
         let team = desk.online?.space.name ?? ""
         let target = desk.online?.projects.first { $0.id == project }?.title ?? "不指定项目"
-        return "\(team) / \(target)\n\(title)\n\(note)"
+        return "\(desk.api?.origin.host ?? "") · \(team) · 按团队项目权限可见\n \(target)\n\(title)\n\(note)"
     }
 
     var sourcePicker: some View {
@@ -172,7 +205,7 @@ struct Composer: View {
     var body: some View {
         VStack(alignment:.leading,spacing:16) {
             Text("发送到 " + (desk.online?.space.name ?? "")).font(.title2.bold())
-            sourcePicker
+            if desk.pendingText == nil { sourcePicker }
             Picker("团队项目",selection:$project) {
                 Text("不指定项目").tag("")
                 ForEach(desk.online?.projects ?? []) { Text($0.title).tag($0.id) }
@@ -196,7 +229,10 @@ struct Composer: View {
             }
         }.padding(24).frame(width:510).disabled(desk.busy)
         .onAppear {
-            if let row = desk.shareSource {
+            if let draft = desk.pendingText {
+                title = "本机对话分享"
+                note = draft
+            } else if let row = desk.shareSource {
                 source = row.id
                 title = row.title
             }
@@ -237,6 +273,7 @@ struct Detail: View {
                     }
                 }.frame(maxWidth:.infinity,alignment:.leading)
             }.frame(height:220)
+            #if !PREVIEW && !LAYOUT_TEST
             if desk.pane == .team, let api = desk.api, let space = desk.online?.space {
                 Button("读取团队评论") {
                     desk.run {
@@ -257,8 +294,44 @@ struct Detail: View {
                     }.disabled(text.isEmpty)
                 }
             }
+            #endif
             if !error.isEmpty { Text(error).foregroundColor(.red) }
             Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
         }.padding(24).frame(width:510).disabled(desk.busy)
+    }
+}
+
+struct PublishSelection: View {
+    @ObservedObject var desk: Desk
+    let item: AnalysisChat
+    @Environment(\.dismiss) var dismiss
+    @State private var selection = Set<Int>()
+
+    var parts: [String] {
+        item.turns.flatMap { [$0.question,$0.answer] }.filter { !$0.isEmpty }
+        + desk.rows.filter { !$0.archived && $0.sourceChat == item.id && [.tasks,.results].contains($0.kind) }
+            .map { $0.title + "\n" + $0.note }
+    }
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:14) {
+            Text("联合发布到团队").font(.title2.bold())
+            Text("仅勾选需要分享的内容。下一步选择团队空间，编辑并预览任务。").foregroundColor(muted)
+            List(parts.indices,id:\.self) { i in
+                Toggle(isOn:Binding(get:{ selection.contains(i) },set:{ on in
+                    if on { selection.insert(i) } else { selection.remove(i) }
+                })) { Text(parts[i]).lineLimit(4) }
+            }
+            HStack {
+                Button("取消") { dismiss() }
+                Spacer()
+                Button("选择团队空间") {
+                    let body = selection.sorted().map { parts[$0] }.joined(separator:"\n\n")
+                    dismiss()
+                    desk.switchTo(.team)
+                    desk.pendingText = body
+                }.disabled(selection.isEmpty).buttonStyle(.borderedProminent)
+            }
+        }.padding(22).frame(width:520,height:420)
     }
 }

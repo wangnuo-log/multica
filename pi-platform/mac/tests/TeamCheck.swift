@@ -57,6 +57,26 @@ import Foundation
                 throw Problem("Private report changed")
             }
             print("PASS explicit edited result")
+            desk.pendingText = "Approved text"
+            let approved = desk.pendingText!
+            try await desk.send("Shared QA chat",note:approved,project:project.id,source:nil)
+            precondition(desk.pendingText == nil && desk.online?.issues.first?.description == approved)
+            let invitations = try await api.invitations()
+            desk.spaces = try await api.accept(invitations[0])
+            let second = desk.spaces[1]
+            try await desk.sync(second)
+            precondition(desk.online?.issues.isEmpty == true)
+            do {
+                try await desk.send("invalid",note:"",project:project.id,source:nil)
+                throw Problem("Cross-space project accepted")
+            } catch let e as Problem where e.message.contains("不属于") {}
+            do {
+                try await desk.send("denied",note:"",project:"",source:nil)
+                throw Problem("Read-only write")
+            } catch let e as Problem where e.message.contains("403") {}
+            precondition(desk.online?.issues.isEmpty == true)
+            try await desk.sync(first)
+            print("PASS invite, switch, stale project, read-only rejection")
             try desk.keepCopy()
             desk.signOut()
             guard desk.api == nil, desk.online == nil, desk.pane == .personal else { throw Problem("Sign out") }

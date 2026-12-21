@@ -19,9 +19,28 @@ func runChecks(_ desk: Desk, in view: NSView) {
                 }
                 if index == 0 { try desk.save(Record(.knowledge,"【模拟】文献节点")) }
             }
+            desk.chat.create(.claude,folder:site)
+            desk.chat.configure(title:"独立笔记",model:"")
             desk.chat.create(.codex,folder:site,projectID:project.id)
             desk.chat.checkpoint(String(repeating:"【模拟阶段成果】已整理证据，下一步准备讨论。",count:12))
             desk.chat.draft = String(repeating:"模拟问题，检查输入区在小窗口内的可用性。",count:12)
+            desk.chat.configure(title:"下周组会计划",model:"demo-local")
+            desk.chat.draft = "梳理组会的准备事项"
+            await desk.chat.send()
+            let sample = site.appendingPathComponent("讨论提纲.txt")
+            try "模拟资料".write(to:sample,atomically:true,encoding:.utf8)
+            desk.chat.selectFiles([sample])
+            desk.chat.draft = String(repeating:"核对讨论提纲，列出下周计划。",count:10)
+            desk.updatePersonal {
+                $0.rules = [Routine(frequency:.manual),Routine(action:.review,frequency:.weekly)]
+                $0.traits = [Trait(field:"输出偏好",value:"先给结论，再列任务")]
+                $0.learning = true
+                $0.infer(desk.chat.chats,names:desk.projectNames)
+            }
+            let routine = desk.personal.rules[1]
+            desk.execute(routine,at:Date())
+            let space = desk.spaces[0]
+            try await desk.sync(space)
             let sizes: [(String,NSSize)] = [("small",NSSize(width:935,height:578)),
                                             ("regular",NSSize(width:1150,height:713)),
                                             ("large",NSScreen.main?.visibleFrame.size ?? NSSize(width:1440,height:878)),
@@ -43,9 +62,10 @@ func runChecks(_ desk: Desk, in view: NSView) {
                 let expectedSize = view.bounds.size
                 for (mode,area,label) in [(Pane.personal,Section.tasks,"tasks"),(.personal,.knowledge,"knowledge"),
                                           (.personal,.calendar,"calendar"),(.research,.projects,"project"),
-                                          (.chat,.tasks,"chat"),(.team,.tasks,"team")] {
+                                          (.chat,.tasks,"chat"),(.team,.tasks,"team"),(.automation,.tasks,"automation"),(.profile,.tasks,"profile")] {
                     if mode == .research { desk.showProject(project.id) }
                     else { desk.switchTo(mode,area) }
+                    if mode == .team { desk.pendingText = "模拟分享内容" }
                     try await Task.sleep(nanoseconds:400_000_000)
                     view.layoutSubtreeIfNeeded()
                     guard let rep = view.bitmapImageRepForCachingDisplay(in:view.bounds), view.bounds.width > 0 else {

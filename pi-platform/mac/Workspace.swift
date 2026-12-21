@@ -4,6 +4,15 @@ let ink = Color(red:0.21,green:0.32,blue:0.80)
 let paper = Color(red:0.963,green:0.968,blue:0.983)
 let muted = Color(red:0.34,green:0.39,blue:0.49)
 
+struct SecondaryAction: ButtonStyle {
+    @Environment(\.isEnabled) var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.foregroundColor(ink).padding(.horizontal,9).padding(.vertical,5)
+            .background(ink.opacity(configuration.isPressed ? 0.17 : 0.07)).cornerRadius(6)
+            .opacity(enabled ? 1 : 0.5)
+    }
+}
+
 struct DeskView: View {
     @ObservedObject var desk: Desk
     let legacy: () -> Void
@@ -18,6 +27,7 @@ struct DeskView: View {
                     if desk.pane == .personal { LocalView(desk:desk) }
                     else if desk.pane == .chat { ChatView(chat:desk.chat,desk:desk) }
                     else if desk.pane == .research { ProjectHome(desk:desk,chat:desk.chat) }
+                    else if desk.pane == .automation || desk.pane == .profile { PersonalView(desk:desk) }
                     else { TeamView(desk:desk,legacy:legacy) }
                     if !desk.error.isEmpty || !desk.notice.isEmpty {
                         Divider()
@@ -62,6 +72,8 @@ struct DeskView: View {
                 VStack(alignment:.leading,spacing:4) {
                     Text("我的电脑").font(.caption).foregroundColor(muted).padding(8)
                     nav("本机 AI 对话","bubble.left.and.bubble.right",desk.pane == .chat) { desk.switchTo(.chat) }
+                    nav("自动化","clock.arrow.circlepath",desk.pane == .automation) { desk.switchTo(.automation) }
+                    nav("我的画像","person.crop.circle",desk.pane == .profile) { desk.switchTo(.profile) }
                     ForEach(Section.allCases) { area in
                         nav(area.rawValue,area.symbol,(desk.pane == .personal || desk.pane == .research) && desk.section == area) {
                             desk.switchTo(.personal,area)

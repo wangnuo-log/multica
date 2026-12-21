@@ -1,6 +1,9 @@
 import Foundation
 import Security
 
+struct Invitation: Decodable, Identifiable {
+    let id, workspace_name: String
+}
 struct Workspace: Codable, Identifiable {
     let id, name: String
 }
@@ -87,7 +90,14 @@ final class Team {
 
     deinit { session.invalidateAndCancel() }
 
+    #if PREVIEW || LAYOUT_TEST
+    private var demoIssues = [Remote]()
+    #endif
+
     private func request<T: Decodable>(_ path: String, _ space: String = "", body: [String:String]? = nil) async throws -> T {
+        #if PREVIEW || LAYOUT_TEST
+        throw Problem("离线试用不连接真实服务。")
+        #else
         var req = URLRequest(url: origin.appendingPathComponent(path))
         if !token.isEmpty { req.setValue("Bearer " + token, forHTTPHeaderField:"Authorization") }
         if !space.isEmpty { req.setValue(space, forHTTPHeaderField:"X-Workspace-ID") }
@@ -102,6 +112,7 @@ final class Team {
             throw Problem(status == 401 ? "请核对团队账号或重新登录。" : "团队请求未完成（HTTP \(status)），请核对访问权限。")
         }
         return try JSONDecoder().decode(T.self, from: data)
+        #endif
     }
 
     func login(email: String, password: String) async throws -> [Workspace] {
@@ -112,16 +123,39 @@ final class Team {
         return try await request("api/workspaces")
     }
 
+    func invitations() async throws -> [Invitation] {
+        try await request("api/invitations")
+    }
+
+    func accept(_ invitation: Invitation) async throws -> [Workspace] {
+        guard UUID(uuidString:invitation.id) != nil else { throw Problem("无效邀请。") }
+        struct Membership: Decodable {}
+        let _: Membership = try await request("api/invitations/\(invitation.id)/accept",body:[:])
+        return try await request("api/workspaces")
+    }
+
     func download(_ space: Workspace) async throws -> Snapshot {
+        #if PREVIEW || LAYOUT_TEST
+        let project = Remote(id:space.id,title:"组会资料",description:nil,identifier:nil,status:nil,project_id:nil)
+        return Snapshot(space:space,projects:[project],issues:space.id == "lab" ? demoIssues : [],date:Date(),user:user)
+        #else
         let projects: Projects = try await request("api/projects",space.id)
         let issues: Issues = try await request("api/issues",space.id)
         return Snapshot(space:space,projects:projects.projects,issues:issues.issues,date:Date(),user:user)
+        #endif
     }
 
     func send(space: Workspace, project: String, title: String, note: String) async throws -> Remote {
+        #if PREVIEW || LAYOUT_TEST
+        guard space.id == "lab" else { throw Problem("模拟空间为只读。") }
+        let issue = Remote(id:UUID().uuidString,title:title,description:note,identifier:"模拟",status:"待办",project_id:project)
+        demoIssues.insert(issue,at:0)
+        return issue
+        #else
         var body = ["title":title,"description":note]
         if !project.isEmpty { body["project_id"] = project }
         return try await request("api/issues",space.id,body:body)
+        #endif
     }
 
     func comments(_ issue: Remote, space: Workspace) async throws -> [Comment] {

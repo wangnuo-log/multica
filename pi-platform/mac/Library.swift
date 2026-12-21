@@ -43,6 +43,8 @@ struct Record: Identifiable, Codable, Equatable {
     var comments: [String] = []
     var files: [String]?
     var analysisFolder: URL?
+    var automation: UUID?
+    var runKey: String?
     var sourceChat, sourceTurn: UUID?
     var archived = false
     var links: [String] = []
