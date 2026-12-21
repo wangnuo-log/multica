@@ -92,14 +92,14 @@ struct ChatView: View {
             }
             Label(item.folder.path,systemImage:"folder").lineLimit(1).truncationMode(.middle)
                 .foregroundColor(muted).help(item.folder.path)
-            if !item.milestone.isEmpty {
-                Text(item.milestone).lineLimit(3).textSelection(.enabled).padding(10)
-                    .frame(maxWidth:.infinity,alignment:.leading).background(paper).cornerRadius(8)
-            }
             Divider()
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment:.leading,spacing:14) {
+                        if !item.milestone.isEmpty {
+                            Text(item.milestone).lineLimit(3).textSelection(.enabled).padding(10)
+                                .frame(maxWidth:.infinity,alignment:.leading).background(paper).cornerRadius(8)
+                        }
                         if item.turns.isEmpty {
                             Text("从一个具体问题开始，例如「梳理这个目录里的研究材料，列出还缺哪些证据」。")
                                 .foregroundColor(muted).fixedSize(horizontal:false,vertical:true)

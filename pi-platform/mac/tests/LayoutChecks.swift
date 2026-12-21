@@ -1,0 +1,101 @@
+import SwiftUI
+
+// Runs inside the native app with a unique, caller-owned synthetic profile.
+@MainActor
+func runChecks(_ desk: Desk, in view: NSView) {
+    Task {
+        do {
+            var project = Record(.projects,"【模拟数据】科研项目与组会材料整理")
+            project.analysisFolder = site
+            project.note = String(repeating:"整理文献证据、核对实验记录并准备组会。",count:12)
+            try desk.save(project)
+            for (index,state) in Section.tasks.states.enumerated() {
+                for n in 0..<12 {
+                    var row = Record(.tasks,"【模拟】\(state) · 第 \(n+1) 项长标题任务，需要核对文献和实验记录")
+                    row.state = state
+                    row.project = project.id
+                    row.note = "用于窗口布局验证，不含业务数据。"
+                    try desk.save(row)
+                }
+                if index == 0 { try desk.save(Record(.knowledge,"【模拟】文献节点")) }
+            }
+            desk.chat.create(.codex,folder:site,projectID:project.id)
+            desk.chat.checkpoint(String(repeating:"【模拟阶段成果】已整理证据，下一步准备讨论。",count:12))
+            desk.chat.draft = String(repeating:"模拟问题，检查输入区在小窗口内的可用性。",count:12)
+            let sizes: [(String,NSSize)] = [("small",NSSize(width:935,height:578)),
+                                            ("regular",NSSize(width:1150,height:713)),
+                                            ("large",NSScreen.main?.visibleFrame.size ?? NSSize(width:1440,height:878)),
+                                            ("fullscreen",NSScreen.main?.frame.size ?? NSSize(width:1440,height:900))]
+            @MainActor func scrolls(_ node: NSView) -> [NSScrollView] {
+                var result = [NSScrollView]()
+                if let scroll = node as? NSScrollView { result.append(scroll) }
+                return result + node.subviews.flatMap { scrolls($0) }
+            }
+            var report = "Synthetic native window snapshots. No model or team calls.\n"
+            for (name,size) in sizes {
+                if name == "fullscreen" {
+                    desktop.home.collectionBehavior.insert(.fullScreenPrimary)
+                    desktop.home.toggleFullScreen(nil)
+                    try await Task.sleep(nanoseconds:1_500_000_000)
+                    guard desktop.home.styleMask.contains(.fullScreen) else { throw Problem("Fullscreen not entered") }
+                } else { desktop.home.setContentSize(size) }
+                try await Task.sleep(nanoseconds:200_000_000)
+                let expectedSize = view.bounds.size
+                for (mode,area,label) in [(Pane.personal,Section.tasks,"tasks"),(.personal,.knowledge,"knowledge"),
+                                          (.personal,.calendar,"calendar"),(.research,.projects,"project"),
+                                          (.chat,.tasks,"chat"),(.team,.tasks,"team")] {
+                    if mode == .research { desk.showProject(project.id) }
+                    else { desk.switchTo(mode,area) }
+                    try await Task.sleep(nanoseconds:400_000_000)
+                    view.layoutSubtreeIfNeeded()
+                    guard let rep = view.bitmapImageRepForCachingDisplay(in:view.bounds), view.bounds.width > 0 else {
+                        throw Problem("Snapshot failed")
+                    }
+                    view.cacheDisplay(in:view.bounds,to:rep)
+                    try rep.representation(using:.png,properties:[:])?.write(to:site.appendingPathComponent("\(name)-\(label).png"))
+                    if ProcessInfo.processInfo.environment["PI_LAYOUT_ASSERT"] == "1" {
+                        guard view.bounds.size == expectedSize else { throw Problem("Page changed window size: \(name)-\(label)") }
+                    }
+                    if label == "tasks" {
+                        let all = scrolls(view)
+                        guard all.count >= 9 else { throw Problem("Missing board or column scroll views") }
+                        report += "Native scroll views: \(all.count)\n"
+                        for scroll in all {
+                            guard let document = scroll.documentView else { continue }
+                            let x = max(0,document.bounds.width-scroll.contentView.bounds.width)
+                            let y = max(0,document.bounds.height-scroll.contentView.bounds.height)
+                            scroll.contentView.scroll(to:NSPoint(x:x,y:y))
+                            scroll.reflectScrolledClipView(scroll.contentView)
+                            report += "Scroll range \(x),\(y), position \(scroll.contentView.bounds.origin)\n"
+                        }
+                        try await Task.sleep(nanoseconds:150_000_000)
+                        if let end = view.bitmapImageRepForCachingDisplay(in:view.bounds) {
+                            view.cacheDisplay(in:view.bounds,to:end)
+                            try end.representation(using:.png,properties:[:])?.write(to:site.appendingPathComponent("\(name)-tasks-scrolled.png"))
+                        }
+                    }
+                    report += "\(name)-\(label): requested \(size), actual \(view.bounds.size), window \(desktop.home.frame.size)\n"
+                }
+            }
+            var expense = Record(.finance,"【模拟】长说明支出")
+            expense.comments = [String(repeating:"【模拟】本机评论。",count:30)]
+            desk.editing = expense
+            try await Task.sleep(nanoseconds:500_000_000)
+            if let sheet = desktop.home.sheets.first, let content = sheet.contentView,
+               let rep = content.bitmapImageRepForCachingDisplay(in:content.bounds) {
+                content.cacheDisplay(in:content.bounds,to:rep)
+                try rep.representation(using:.png,properties:[:])?.write(to:site.appendingPathComponent("editor.png"))
+                report += "Editor sheet: \(sheet.frame)\n"
+            } else { throw Problem("Editor sheet missing") }
+            desk.editing = nil
+            if desktop.home.styleMask.contains(.fullScreen) {
+                desktop.home.toggleFullScreen(nil)
+                try await Task.sleep(nanoseconds:1_200_000_000)
+            }
+            try report.write(to:site.appendingPathComponent("layout-result.txt"),atomically:true,encoding:.utf8)
+        } catch {
+            try? error.localizedDescription.write(to:site.appendingPathComponent("failure"),atomically:true,encoding:.utf8)
+        }
+        NSApp.terminate(nil)
+    }
+}

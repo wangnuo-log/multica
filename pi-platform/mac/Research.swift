@@ -18,11 +18,11 @@ struct ProjectHome: View {
                 }
             }
             if let row = desk.projects.first(where:{ $0.id == desk.project }) {
-                Text(row.title).font(.largeTitle.bold()).lineLimit(2)
-                if !row.note.isEmpty { Text(row.note).lineLimit(3).foregroundColor(muted) }
-                workspace(row)
                 ScrollView {
                     VStack(alignment:.leading,spacing:16) {
+                        Text(row.title).font(.largeTitle.bold()).fixedSize(horizontal:false,vertical:true)
+                        if !row.note.isEmpty { Text(row.note).lineLimit(3).foregroundColor(muted) }
+                        workspace(row)
                         Text("分析对话  \(threads.count)").font(.title3.bold())
                         if threads.isEmpty { Text("新建分析后，可在这里继续上次对话。").foregroundColor(muted) }
                         ForEach(threads) { thread in

@@ -161,3 +161,25 @@ swiftc -D TEAM_FIXTURE Library.swift Team.swift LocalChat.swift Model.swift test
 # Stop the synthetic server before exercising the cached copy.
 "$out/team-test" "$check" offline
 ```
+
+## Window layout and isolated preview
+
+The native window keeps its size when switching sections. Navigation scrolls
+independently above the settings menu. The task board scrolls horizontally
+through all seven states; each column scrolls vertically. Project details and
+analysis milestones scroll within their content areas so input controls stay
+inside the window.
+
+`PI_PREVIEW=1 bash build.sh "$out" 2.3.1` creates a separate preview identity.
+Its window is titled `Multica PI · 布局试用` and it uses
+`~/Library/Application Support/Multica PI Layout Preview`. Open that app from
+its build folder to try it alongside the installed client. Do not drag a
+preview over the installed app. The preview does not import personal data.
+
+On a logged-in macOS desktop, `bash tests/layout.sh /absolute/new/output`
+compiles a minimal native test app and seeds a unique synthetic library. It
+captures small, regular, screen-width and actual full-screen windows, switches
+sections, and checks that pages do not change the window size. It also records
+scroll and editor evidence. This is native SwiftUI verification; no browser,
+model provider, real team login or production library is used. A headless
+runner cannot substitute for this GUI test.

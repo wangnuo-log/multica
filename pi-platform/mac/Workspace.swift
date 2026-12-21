@@ -10,24 +10,27 @@ struct DeskView: View {
     let updates: () -> Void
 
     var body: some View {
-        HStack(spacing:0) {
-            sidebar
-            Divider()
-            VStack(spacing:0) {
-                if desk.pane == .personal { LocalView(desk:desk) }
-                else if desk.pane == .chat { ChatView(chat:desk.chat,desk:desk) }
-                else if desk.pane == .research { ProjectHome(desk:desk,chat:desk.chat) }
-                else { TeamView(desk:desk,legacy:legacy) }
-                if !desk.error.isEmpty || !desk.notice.isEmpty {
-                    Divider()
-                    HStack {
-                        Text(desk.error.isEmpty ? desk.notice : desk.error)
-                            .foregroundColor(desk.error.isEmpty ? ink : .red)
-                        Spacer()
-                        Button("关闭") { desk.error = ""; desk.notice = "" }.buttonStyle(.plain)
-                    }.padding(12)
-                }
-            }.frame(maxWidth:.infinity,maxHeight:.infinity).background(Color.white)
+        GeometryReader { bounds in
+            HStack(spacing:0) {
+                sidebar
+                Divider()
+                VStack(spacing:0) {
+                    if desk.pane == .personal { LocalView(desk:desk) }
+                    else if desk.pane == .chat { ChatView(chat:desk.chat,desk:desk) }
+                    else if desk.pane == .research { ProjectHome(desk:desk,chat:desk.chat) }
+                    else { TeamView(desk:desk,legacy:legacy) }
+                    if !desk.error.isEmpty || !desk.notice.isEmpty {
+                        Divider()
+                        HStack {
+                            Text(desk.error.isEmpty ? desk.notice : desk.error)
+                                .foregroundColor(desk.error.isEmpty ? ink : .red)
+                            Spacer()
+                            Button("关闭") { desk.error = ""; desk.notice = "" }.buttonStyle(.plain)
+                        }.padding(12)
+                    }
+                }.frame(maxWidth:.infinity,maxHeight:.infinity).background(Color.white)
+            }
+            .frame(width:bounds.size.width,height:bounds.size.height)
         }
         .font(.system(size:14)).tint(ink).preferredColorScheme(.light)
         .sheet(item:$desk.editing) { Editor(desk:desk, item:$0) }
@@ -55,22 +58,24 @@ struct DeskView: View {
                 Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:40,height:40)
                 Text("Multica PI").font(.system(size:19,weight:.bold))
             }.padding(.bottom,16)
-            Group {
-            Text("我的电脑").font(.caption).foregroundColor(muted).padding(8)
-            nav("本机 AI 对话","bubble.left.and.bubble.right",desk.pane == .chat) { desk.switchTo(.chat) }
-            ForEach(Section.allCases) { area in
-                nav(area.rawValue,area.symbol,(desk.pane == .personal || desk.pane == .research) && desk.section == area) {
-                    desk.switchTo(.personal,area)
+            ScrollView {
+                VStack(alignment:.leading,spacing:4) {
+                    Text("我的电脑").font(.caption).foregroundColor(muted).padding(8)
+                    nav("本机 AI 对话","bubble.left.and.bubble.right",desk.pane == .chat) { desk.switchTo(.chat) }
+                    ForEach(Section.allCases) { area in
+                        nav(area.rawValue,area.symbol,(desk.pane == .personal || desk.pane == .research) && desk.section == area) {
+                            desk.switchTo(.personal,area)
+                        }
+                    }
+                    Divider().padding(.vertical,12)
+                    Text("协作").font(.caption).foregroundColor(muted).padding(8)
+                    nav("团队空间","person.2",desk.pane == .team) { desk.switchTo(.team) }
+                    if desk.copy != nil {
+                        nav("离线副本","arrow.down.circle",desk.pane == .copy) { desk.switchTo(.copy) }
+                    }
                 }
             }
-            Divider().padding(.vertical,12)
-            Text("协作").font(.caption).foregroundColor(muted).padding(8)
-            }
-            nav("团队空间","person.2",desk.pane == .team) { desk.switchTo(.team) }
-            if desk.copy != nil {
-                nav("离线副本","arrow.down.circle",desk.pane == .copy) { desk.switchTo(.copy) }
-            }
-            Spacer()
+            .frame(maxHeight:.infinity)
             Menu {
                 Button("打开旧版完整工作台…",action:legacy)
                 Button("检查更新…",action:updates)
@@ -154,7 +159,16 @@ struct LocalView: View {
                 Graph(nodes:Array(filtered.prefix(10)),select:{ desk.open($0) })
                 if filtered.count > 10 { Text("图中显示前 10 项，可搜索缩小范围。").font(.caption) }
             }
-            if section == .tasks { ScrollView(.horizontal) { board.frame(minWidth:1550) } }
+            if section == .tasks {
+                VStack(alignment:.leading,spacing:6) {
+                    Text("左右滚动查看全部 \(section.states.count) 个状态").font(.caption).foregroundColor(muted)
+                    GeometryReader { bounds in
+                        ScrollView(.horizontal) {
+                            board.frame(width:max(bounds.size.width,1550),height:bounds.size.height)
+                        }
+                    }
+                }
+            }
             else if section == .calendar {
                 HStack(alignment:.top,spacing:20) {
                     DatePicker("",selection:$desk.day,displayedComponents:.date)

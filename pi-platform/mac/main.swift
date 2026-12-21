@@ -4,8 +4,15 @@ import WebKit
 
 let fm = FileManager.default
 let qa = CommandLine.arguments.contains("--self-test")
+#if LAYOUT_TEST
+let site = URL(fileURLWithPath:ProcessInfo.processInfo.environment["PI_LAYOUT_OUTPUT"]!)
+#elseif PREVIEW
+let site = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    .appendingPathComponent("Multica PI Layout Preview")
+#else
 let site = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
     .appendingPathComponent(qa ? "Multica PI 2.3 QA" : "Multica PI")
+#endif
 let port = 24130
 let desktopVersion = Bundle.main.infoDictionary!["CFBundleShortVersionString"] as! String
 let resources = Bundle.main.resourceURL!
@@ -54,7 +61,11 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
         window.minSize = NSSize(width: 760, height: 500)
         window.center()
         window.isReleasedWhenClosed = false
+        #if PREVIEW
+        home.title = "Multica PI · 布局试用"
+        #else
         home.title = "Multica PI"
+        #endif
         home.appearance = NSAppearance(named:.aqua)
         home.minSize = NSSize(width:935,height:600)
         home.isReleasedWhenClosed = false
@@ -74,6 +85,7 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
             #else
             let root = DeskView(desk:desk,legacy:choose,updates:updates)
             let view = NSHostingView(rootView:root)
+            view.sizingOptions = []
             home.contentView = view
             if qa { runChecks(desk, in:view) }
             #endif

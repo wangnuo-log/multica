@@ -9,8 +9,14 @@ app="$work/disk/Multica PI.app"
 res="$app/Contents/Resources"
 mkdir -p "$app/Contents/MacOS" "$res" "$work/App.iconset"
 extras=(NativeChecks.swift)
+bundle=org.multicapi.local.desktop
+if [[ ${PI_PREVIEW:-0} == 1 ]]; then
+  extras+=(-D PREVIEW)
+  bundle=org.multicapi.local.layout-preview
+fi
 if [[ ${PI_WEB_DESK:-0} == 1 ]]; then
   extras=(-D WEB_DESK Checks.swift Assets.swift WebDesk.swift)
+  [[ ${PI_PREVIEW:-0} != 1 ]] || extras+=(-D PREVIEW)
   PI_UI_OUT="$res/ui" node ../../node_modules/vite/bin/vite.js build --config renderer/vite.config.mjs
 fi
 swiftc -target x86_64-apple-macos13 main.swift Library.swift Team.swift Model.swift Workspace.swift Editor.swift Collaboration.swift LocalChat.swift ChatView.swift Research.swift "${extras[@]}" -o "$app/Contents/MacOS/MulticaPI"
@@ -22,7 +28,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>Multica PI</string>
-<key>CFBundleIdentifier</key><string>org.multicapi.local.desktop</string>
+<key>CFBundleIdentifier</key><string>$bundle</string>
 <key>CFBundleExecutable</key><string>MulticaPI</string>
 <key>CFBundleIconFile</key><string>App</string>
 <key>CFBundlePackageType</key><string>APPL</string>
