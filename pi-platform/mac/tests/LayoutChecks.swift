@@ -60,15 +60,22 @@ func runChecks(_ desk: Desk, in view: NSView) {
                         let all = scrolls(view)
                         guard all.count >= 9 else { throw Problem("Missing board or column scroll views") }
                         report += "Native scroll views: \(all.count)\n"
+                        // Lazy columns refine their document height as rows appear.
+                        for _ in 0..<8 {
+                            for scroll in all {
+                                guard let document = scroll.documentView else { continue }
+                                let x = max(0,document.bounds.width-scroll.contentView.bounds.width)
+                                let y = max(0,document.bounds.height-scroll.contentView.bounds.height)
+                                scroll.contentView.scroll(to:NSPoint(x:x,y:y))
+                                scroll.reflectScrolledClipView(scroll.contentView)
+                            }
+                            try await Task.sleep(nanoseconds:100_000_000)
+                        }
                         for scroll in all {
                             guard let document = scroll.documentView else { continue }
-                            let x = max(0,document.bounds.width-scroll.contentView.bounds.width)
-                            let y = max(0,document.bounds.height-scroll.contentView.bounds.height)
-                            scroll.contentView.scroll(to:NSPoint(x:x,y:y))
-                            scroll.reflectScrolledClipView(scroll.contentView)
-                            report += "Scroll range \(x),\(y), position \(scroll.contentView.bounds.origin)\n"
+                            let bottom = max(0,document.bounds.height-scroll.contentView.bounds.height)
+                            guard abs(scroll.contentView.bounds.origin.y-bottom) < 2 else { throw Problem("Column did not reach bottom") }
                         }
-                        try await Task.sleep(nanoseconds:150_000_000)
                         if let end = view.bitmapImageRepForCachingDisplay(in:view.bounds) {
                             view.cacheDisplay(in:view.bounds,to:end)
                             try end.representation(using:.png,properties:[:])?.write(to:site.appendingPathComponent("\(name)-tasks-scrolled.png"))
