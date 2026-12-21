@@ -1,7 +1,7 @@
 import SwiftUI
 
-let ink = Color(red:0.21,green:0.32,blue:0.80)
-let paper = Color(red:0.963,green:0.968,blue:0.983)
+let ink = Color(red:0.20,green:0.30,blue:0.76)
+let paper = Color(red:0.963,green:0.967,blue:0.978)
 let muted = Color(red:0.34,green:0.39,blue:0.49)
 
 struct SecondaryAction: ButtonStyle {
@@ -48,59 +48,63 @@ struct DeskView: View {
         .sheet(isPresented:$desk.compose,onDismiss:{ desk.shareSource = nil }) { Composer(desk:desk) }
     }
 
+    var compact: Bool { desk.pane == .chat }
+
     func nav(_ name: String, _ symbol: String, _ active: Bool, action: @escaping () -> Void) -> some View {
         Button(action:action) {
-            HStack(spacing:11) {
-                Image(systemName:symbol).frame(width:18)
-                Text(name).fontWeight(active ? .semibold : .regular)
-                Spacer()
+            HStack(spacing:10) {
+                Image(systemName:symbol).font(.system(size:15,weight:.medium)).frame(width:20)
+                if !compact {
+                    Text(name).fontWeight(active ? .semibold : .regular)
+                    Spacer()
+                }
             }
             .foregroundColor(active ? ink : muted)
-            .padding(.horizontal,12).frame(height:37)
-            .background(active ? ink.opacity(0.10) : Color.clear).cornerRadius(8)
+            .padding(.horizontal,10).frame(height:35)
+            .background(active ? ink.opacity(0.11) : Color.clear).cornerRadius(9)
             .contentShape(Rectangle())
-        }.buttonStyle(.plain).disabled(desk.busy)
+        }.buttonStyle(.plain).disabled(desk.busy).help(name).accessibilityLabel(name)
     }
 
     var sidebar: some View {
-        VStack(alignment:.leading,spacing:4) {
-            HStack(spacing:10) {
-                Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:40,height:40)
-                Text("Multica PI").font(.system(size:19,weight:.bold))
-            }.padding(.bottom,16)
-            ScrollView {
-                VStack(alignment:.leading,spacing:4) {
-                    Text("我的电脑").font(.caption).foregroundColor(muted).padding(8)
-                    nav("本机 AI 对话","bubble.left.and.bubble.right",desk.pane == .chat) { desk.switchTo(.chat) }
+        VStack(spacing:10) {
+            HStack(spacing:9) {
+                Image(systemName:"square.3.layers.3d").font(.system(size:18,weight:.semibold))
+                    .foregroundColor(.white).frame(width:33,height:33).background(ink).cornerRadius(10)
+                if !compact { Text("Multica PI").font(.system(size:17,weight:.bold)).lineLimit(1).minimumScaleFactor(0.85); Spacer(minLength:0) }
+            }.padding(.horizontal,compact ? 0 : 8).padding(.bottom,6)
+            ScrollView(showsIndicators:false) {
+                VStack(spacing:4) {
+                    nav("本机 AI 对话","bubble.left.and.bubble.right",compact) { desk.switchTo(.chat) }
+                    nav("团队空间","person.2",desk.pane == .team) { desk.switchTo(.team) }
                     nav("自动化","clock.arrow.circlepath",desk.pane == .automation) { desk.switchTo(.automation) }
                     nav("我的画像","person.crop.circle",desk.pane == .profile) { desk.switchTo(.profile) }
+                    Divider().padding(.vertical,7)
                     ForEach(Section.allCases) { area in
                         nav(area.rawValue,area.symbol,(desk.pane == .personal || desk.pane == .research) && desk.section == area) {
                             desk.switchTo(.personal,area)
                         }
                     }
-                    Divider().padding(.vertical,12)
-                    Text("协作").font(.caption).foregroundColor(muted).padding(8)
-                    nav("团队空间","person.2",desk.pane == .team) { desk.switchTo(.team) }
                     if desk.copy != nil {
                         nav("离线副本","arrow.down.circle",desk.pane == .copy) { desk.switchTo(.copy) }
                     }
                 }
-            }
-            .frame(maxHeight:.infinity)
+            }.frame(maxHeight:.infinity)
+            Divider()
             Menu {
                 Button("打开旧版完整工作台…",action:legacy)
                 Button("检查更新…",action:updates)
                 Button("显示本机资料库") {
                     NSWorkspace.shared.activateFileViewerSelecting([site.appendingPathComponent("library.sqlite")])
                 }
-            } label: { Label("设置与兼容工具",systemImage:"gearshape") }.menuStyle(.borderlessButton)
-            Divider().padding(.vertical,8)
-            Label(desk.pane == .chat ? "使用本机 CLI" : desk.pane == .personal ? "仅保存在本机" : desk.pane == .copy ? "只读副本" : "按需连接",
-                  systemImage:desk.pane == .personal ? "lock" : "arrow.triangle.2.circlepath")
-                .font(.caption).foregroundColor(muted).padding(.leading,6)
-        }.padding(.horizontal,15).padding(.vertical,20).frame(width:196).background(paper)
+            } label: {
+                if compact { Image(systemName:"gearshape") }
+                else { Label("设置与兼容工具",systemImage:"gearshape") }
+            }.menuStyle(.borderlessButton).help("设置与兼容工具")
+        }.padding(.horizontal,compact ? 9 : 13).padding(.vertical,17)
+            .frame(width:compact ? 60 : 180).background(paper)
     }
+
 }
 
 struct LocalView: View {

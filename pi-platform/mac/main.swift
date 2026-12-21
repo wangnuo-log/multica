@@ -8,7 +8,7 @@ let qa = CommandLine.arguments.contains("--self-test")
 let site = URL(fileURLWithPath:ProcessInfo.processInfo.environment["PI_LAYOUT_OUTPUT"]!)
 #elseif PREVIEW
 let site = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-    .appendingPathComponent("Multica PI 2.4 Preview")
+    .appendingPathComponent("Multica PI 2.4.1 Preview")
 #else
 let site = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
     .appendingPathComponent(qa ? "Multica PI 2.3 QA" : "Multica PI")
@@ -62,7 +62,7 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
         window.center()
         window.isReleasedWhenClosed = false
         #if PREVIEW
-        home.title = "Multica PI 2.4 · 离线模拟试用"
+        home.title = "Multica PI 2.4.1 · 离线模拟试用"
         #else
         home.title = "Multica PI"
         #endif
@@ -92,12 +92,17 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
                 }
                 project.analysisFolder = folder
                 try desk.save(project)
+                desk.chat.create(.claude,folder:folder)
+                desk.chat.configure(title:"独立笔记",model:"")
                 desk.chat.create(.codex,folder:folder,projectID:project.id)
                 desk.chat.configure(title:"整理组会材料",model:"demo-fast")
                 desk.chat.configure(title:"整理组会材料",model:"demo-local")
                 desk.chat.draft = "梳理组会材料"
                 desk.updatePersonal { $0.rules = [Routine(frequency:.manual),Routine(action:.review,frequency:.manual)] }
-                Task { await desk.chat.send() }
+                Task {
+                    await desk.chat.send()
+                    desk.chat.selectFiles([sample])
+                }
             }
             desk.switchTo(.chat)
             #endif

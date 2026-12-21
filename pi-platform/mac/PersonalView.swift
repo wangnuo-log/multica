@@ -6,7 +6,15 @@ struct PersonalView: View {
     @State private var editingTrait: Trait?
     @State private var clear = false
     @State private var removing: Trait?
+    @State private var filter = 0
     var profile: Bool { desk.pane == .profile }
+
+    var visibleRules: [Routine] {
+        desk.personal.rules.filter { filter == 0 || $0.enabled == (filter == 1) }
+    }
+    var visibleTraits: [Trait] {
+        desk.personal.traits.filter { filter == 0 || $0.confirmed == (filter == 1) }
+    }
 
     var body: some View {
         VStack(alignment:.leading,spacing:18) {
@@ -33,16 +41,24 @@ struct PersonalView: View {
             } else {
                 Text("按本机时间运行，每条规则每天最多一次，手动运行也计入。退出后暂停，当天重开会补跑。").foregroundColor(muted)
             }
+            Picker("筛选",selection:$filter) {
+                Text("全部").tag(0)
+                Text(profile ? "本人确认" : "已启用").tag(1)
+                Text(profile ? "本机推断" : "已暂停").tag(2)
+            }.labelsHidden().pickerStyle(.segmented).frame(width:300)
+                .onChange(of:desk.pane) { _ in filter = 0 }
             Divider()
             ScrollView {
                 LazyVStack(alignment:.leading,spacing:14) {
                     if profile {
                         if desk.personal.traits.isEmpty { Text("还没有画像。可手动填写偏好，或开启本机统计。") }
-                        ForEach(desk.personal.traits) { trait in
+                        else if visibleTraits.isEmpty { Text("这个分类还没有画像记录。").foregroundColor(muted) }
+                        ForEach(visibleTraits) { trait in
                             VStack(alignment:.leading,spacing:9) {
                                 HStack {
                                     Text(trait.field).font(.headline)
-                                    Text(trait.confirmed ? "本人确认" : "本机推断").foregroundColor(ink)
+                                    Label(trait.confirmed ? "本人确认" : "本机推断",systemImage:trait.confirmed ? "checkmark.seal" : "sparkles")
+                                        .font(.caption.bold()).foregroundColor(trait.confirmed ? Color.teal : ink)
                                     Spacer()
                                     Button(trait.confirmed ? "编辑" : "核对并确认") { editingTrait = trait }
                                     Button("删除") { removing = trait }
@@ -53,7 +69,8 @@ struct PersonalView: View {
                         }
                     } else {
                         if desk.personal.rules.isEmpty { Text("新建一条规则，生成工作摘要、检查进度或整理会议待办。") }
-                        ForEach(desk.personal.rules) { rule in
+                        else if visibleRules.isEmpty { Text("没有符合当前筛选条件的规则。").foregroundColor(muted) }
+                        ForEach(visibleRules) { rule in
                             ruleCard(rule)
                         }
                     }
@@ -78,21 +95,24 @@ struct PersonalView: View {
 
     func ruleCard(_ rule: Routine) -> some View {
         let history = desk.personal.runs.filter { $0.routine == rule.id }
+        let ranToday = history.contains { Calendar.current.isDateInToday($0.date) }
         let weekday = rule.frequency == .weekly ? Calendar.current.shortWeekdaySymbols[rule.weekday-1] : ""
         let time = rule.frequency == .manual ? "" : rule.time.formatted(date:.omitted,time:.shortened)
         return VStack(alignment:.leading,spacing:10) {
             HStack {
-                Text(rule.name).font(.headline)
+                Image(systemName:rule.frequency == .manual ? "hand.tap" : "calendar.badge.clock")
+                    .foregroundColor(ink).frame(width:30,height:30).background(Color.white).cornerRadius(8)
+                Text(rule.name).font(.headline).lineLimit(2)
                 Spacer()
                 Button("编辑") { editingRule = rule }
-                Button("立即运行") { desk.execute(rule,at:Date()) }.disabled(!rule.enabled)
+                Button(ranToday ? "今日已运行" : "立即运行") { desk.execute(rule,at:Date()) }.disabled(!rule.enabled || ranToday)
                 Toggle("启用",isOn:Binding(get:{ rule.enabled },set:{ value in
                     desk.updatePersonal { data in
                         if let i = data.rules.firstIndex(where:{ $0.id == rule.id }) { data.rules[i].enabled = value }
                     }
                 })).toggleStyle(.switch)
             }
-            Text([desk.projectNames[rule.project] ?? "全部项目",rule.action.rawValue,rule.frequency.rawValue,weekday,time]
+            Text([desk.projectNames[rule.project] ?? "全部项目",rule.title.isEmpty ? "" : rule.action.rawValue,rule.frequency.rawValue,weekday,time]
                 .filter { !$0.isEmpty }.joined(separator:"  ·  ")).foregroundColor(muted)
             if history.isEmpty { Text("尚未运行").font(.caption) }
             ForEach(history) { run in

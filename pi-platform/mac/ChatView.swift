@@ -17,53 +17,51 @@ struct ChatView: View {
     @State private var showingFile = false
     @State private var sharing = false
 
+    @State private var collapsed = Set<String>()
+    @State private var showHistory = true
+
     var body: some View {
-        VStack(alignment:.leading,spacing:12) {
-            HStack {
-                Text("本机 AI 对话").font(.title.bold())
-                Spacer()
-                Button("项目分析") { desk.switchTo(.personal,.projects) }
-                    .buttonStyle(.plain).foregroundColor(ink)
-                Picker("使用",selection:$engine) {
-                    ForEach(Engine.allCases,id:\.self) { Text($0.rawValue).tag($0) }
-                }.frame(width:175)
-                Button("独立对话…",action:create).buttonStyle(.borderedProminent)
-            }.disabled(chat.running)
-            Divider()
-            if let item = chat.current {
-                HStack(spacing:12) {
-                    history
-                    Divider()
-                    conversation(item)
-                }
-            } else {
-                Spacer()
-                VStack(spacing:14) {
-                    Image(systemName:"bubble.left.and.bubble.right").font(.system(size:36)).foregroundColor(ink)
-                    Text("从项目主页新建分析，或选择目录开始独立对话").font(.title3.bold())
-                    Text("每个对话绑定一个目录和一个模型工具，重开后可接续原会话。")
-                    if !qa && !chat.available(engine) {
-                        Text("未找到 \(engine.rawValue)，请先安装并登录。").foregroundColor(.orange)
-                    }
-                }.frame(maxWidth:.infinity).foregroundColor(muted)
-                Spacer()
+        HStack(spacing:0) {
+            if showHistory || chat.current == nil {
+                history
+                Divider()
             }
-            if !chat.message.isEmpty { Text(chat.message).foregroundColor(ink).textSelection(.enabled) }
-            #if PREVIEW || LAYOUT_TEST
-            Text("离线模拟 · 仅演示模型回复和团队发布，不会连接外部服务。").font(.caption).foregroundColor(muted)
-            #else
-            Text("本轮会发送附件正文，工具仍可读取目录内其他资料。发送可能将内容传给模型服务并产生费用，不自动同步到团队。")
-                .foregroundColor(muted).font(.caption).fixedSize(horizontal:false,vertical:true)
-        #endif
-        }.padding(24)
+            VStack(alignment:.leading,spacing:12) {
+                if let item = chat.current {
+                    conversation(item)
+                } else {
+                    Spacer()
+                    VStack(spacing:16) {
+                        Image(systemName:"bubble.left.and.bubble.right").font(.system(size:32)).foregroundColor(ink)
+                        Text("从哪里开始？").font(.title.bold())
+                        Text("打开项目继续分析，或选择一个本机目录开始新对话。").foregroundColor(muted)
+                        HStack {
+                            Button("打开项目") { desk.switchTo(.personal,.projects) }.buttonStyle(SecondaryAction())
+                            Button("选择文件夹",action:create).buttonStyle(.borderedProminent)
+                        }
+                    }.frame(maxWidth:.infinity)
+                    Spacer()
+                }
+                if !chat.message.isEmpty { Text(chat.message).foregroundColor(ink).textSelection(.enabled) }
+                #if PREVIEW || LAYOUT_TEST
+                Label("离线试用 · 模型回复和团队发布均为模拟",systemImage:"lock")
+                    .font(.caption).foregroundColor(muted).frame(maxWidth:.infinity)
+                #else
+                Text("发送将包含附件正文，工具还可读取其他文件。模型服务可能收费，不自动同步到团队。")
+                    .font(.caption).foregroundColor(muted).fixedSize(horizontal:false,vertical:true)
+                #endif
+            }.padding(.horizontal,24).padding(.vertical,17).frame(maxWidth:.infinity)
+        }
     }
 
-    func create() {
+    func create() { create(engine) }
+
+    func create(_ choice: Engine) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.prompt = "绑定目录"
-        if panel.runModal() == .OK, let url = panel.url { chat.create(engine,folder:url) }
+        if panel.runModal() == .OK, let url = panel.url { query = ""; collapsed.remove(""); chat.create(choice,folder:url) }
     }
 
     var history: some View {
@@ -72,26 +70,55 @@ struct ChatView: View {
                 .joined(separator:" ").localizedCaseInsensitiveContains(query)
         }
         let groups = Dictionary(grouping:matches) { $0.projectID ?? "" }
-        return VStack {
-            TextField("搜索项目、目录、会话",text:$query)
+        return VStack(alignment:.leading,spacing:14) {
+            HStack {
+                Text("本机对话").font(.system(size:19,weight:.bold))
+                Spacer()
+                Menu {
+                    ForEach(Engine.allCases,id:\.self) { choice in
+                        Button("使用 \(choice.rawValue) 新建") { create(choice) }
+                    }
+                    Divider()
+                    Button("从项目开始") { desk.switchTo(.personal,.projects) }
+                } label: { Image(systemName:"square.and.pencil").font(.title3) }
+                .menuStyle(.borderlessButton).frame(width:38).help("新建对话")
+            }
+            HStack {
+                Image(systemName:"magnifyingglass").foregroundColor(muted)
+                TextField("搜索项目、文件夹或会话",text:$query).textFieldStyle(.plain).font(.callout)
+                if !query.isEmpty { Button { query = "" } label: { Image(systemName:"xmark.circle.fill") }.buttonStyle(.plain) }
+            }.padding(9).background(Color.white).cornerRadius(9)
             ScrollView {
-                LazyVStack(alignment:.leading,spacing:10) {
-                    ForEach(groups.keys.sorted(),id:\.self) { id in
-                        VStack(alignment:.leading,spacing:10) {
-                            Text(desk.projectNames[id] ?? "独立对话").font(.headline).lineLimit(2)
-                            folders(groups[id] ?? [])
+                LazyVStack(alignment:.leading,spacing:18) {
+                    ForEach(groups.keys.sorted(by:{ (desk.projectNames[$0] ?? "～") < (desk.projectNames[$1] ?? "～") }),id:\.self) { id in
+                        VStack(alignment:.leading,spacing:7) {
+                            Button {
+                                if collapsed.contains(id) { collapsed.remove(id) } else { collapsed.insert(id) }
+                            } label: {
+                                HStack {
+                                    Image(systemName:collapsed.contains(id) && query.isEmpty ? "chevron.right" : "chevron.down")
+                                        .font(.caption.bold()).frame(width:12)
+                                    Text(desk.projectNames[id] ?? "独立对话").font(.headline).lineLimit(2)
+                                    Spacer()
+                                    Text(String(groups[id]?.count ?? 0)).font(.caption).foregroundColor(muted)
+                                }.contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                            if !collapsed.contains(id) || !query.isEmpty { folders(groups[id] ?? []) }
                         }
                     }
-                    if matches.isEmpty { Text("没有匹配的会话").foregroundColor(muted) }
-                }.padding(.top,8)
+                    if matches.isEmpty { Text(chat.chats.isEmpty ? "还没有会话" : "没有匹配的会话").foregroundColor(muted) }
+                }.padding(.top,6)
             }
-        }.frame(width:182).disabled(chat.running)
+            Button { desk.switchTo(.personal,.projects) } label: {
+                Label("浏览全部项目",systemImage:"folder").frame(maxWidth:.infinity)
+            }.buttonStyle(SecondaryAction())
+        }.padding(.horizontal,14).padding(.vertical,20).frame(width:228).background(paper.opacity(0.68)).disabled(chat.running)
     }
 
     func folders(_ items: [AnalysisChat]) -> some View {
         let grouped = Dictionary(grouping:items,by:\.folder)
         return ForEach(grouped.keys.sorted { $0.path < $1.path },id:\.self) { folder in
-            Label(folder.lastPathComponent,systemImage:"folder").foregroundColor(muted)
+            Label(folder.lastPathComponent,systemImage:"folder").font(.caption).foregroundColor(muted).padding(.leading,13)
                 .lineLimit(1).help(folder.path)
             ForEach(grouped[folder] ?? []) { item in
                 Button {
@@ -99,8 +126,12 @@ struct ChatView: View {
                     chat.message = ""
                 } label: {
                     VStack(alignment:.leading,spacing:4) {
-                        Text(item.title).lineLimit(2)
-                        Text(item.model ?? item.engine.rawValue).font(.caption).foregroundColor(muted)
+                        Text(item.title).lineLimit(2).foregroundColor(item.id == chat.selected ? ink : .primary)
+                        HStack {
+                            Text(item.model ?? item.engine.rawValue).lineLimit(1)
+                            Spacer()
+                            Text(item.updated,style:.time)
+                        }.font(.caption).foregroundColor(muted)
                     }.padding(9).frame(maxWidth:.infinity,alignment:.leading)
                         .background(item.id == chat.selected ? ink.opacity(0.10) : Color.clear)
                         .cornerRadius(8).contentShape(Rectangle())
@@ -111,22 +142,34 @@ struct ChatView: View {
 
     func conversation(_ item: AnalysisChat) -> some View {
         VStack(alignment:.leading,spacing:10) {
-            HStack {
-                Text(item.engine.rawValue).font(.headline)
-                Button("重命名") { configure(item) }.buttonStyle(.plain).foregroundColor(ink).disabled(chat.running)
-                Button("联合发布") { sharing = true }.buttonStyle(.plain).foregroundColor(ink).disabled(chat.running)
+            HStack(spacing:12) {
+                Button { showHistory.toggle() } label: { Image(systemName:"sidebar.left") }
+                    .buttonStyle(.plain).foregroundColor(muted).help("显示或隐藏会话列表")
+                VStack(alignment:.leading,spacing:4) {
+                    Text(item.title).font(.system(size:18,weight:.semibold)).lineLimit(1).help(item.title)
+                    Button {
+                        if let id = item.projectID { desk.showProject(id) }
+                        else { NSWorkspace.shared.open(item.folder) }
+                    } label: {
+                        Label([desk.projectNames[item.projectID ?? ""],item.folder.lastPathComponent]
+                            .compactMap { $0 }.joined(separator:" / "),systemImage:"folder")
+                            .font(.caption).lineLimit(1).foregroundColor(muted)
+                    }.buttonStyle(.plain).help(item.folder.path)
+                }
                 Spacer()
-                Button { notes = item.milestone; editing = true } label: {
-                    Label("阶段成果",systemImage:"note.text").foregroundColor(ink)
-                }.buttonStyle(.plain).disabled(chat.running)
+                Button { sharing = true } label: { Label("联合发布",systemImage:"square.and.arrow.up") }
+                    .buttonStyle(SecondaryAction()).disabled(chat.running || item.turns.isEmpty)
+                Menu {
+                    Button("重命名与模型设置") { configure(item) }
+                    Button("阶段成果") { notes = item.milestone; editing = true }
+                    Button("在此目录新建对话") {
+                        query = ""
+                        collapsed.remove(item.projectID ?? "")
+                        chat.create(item.engine,folder:item.folder,projectID:item.projectID)
+                    }
+                } label: { Image(systemName:"ellipsis.circle") }
+                    .menuStyle(.borderlessButton).frame(width:36).disabled(chat.running).help("更多操作")
             }
-            if let id = item.projectID, let name = desk.projectNames[id] {
-                Button { desk.showProject(id) } label: {
-                    Label(name,systemImage:"folder.fill").lineLimit(1).foregroundColor(ink)
-                }.buttonStyle(.plain)
-            }
-            Label(item.folder.path,systemImage:"folder").lineLimit(1).truncationMode(.middle)
-                .foregroundColor(muted).help(item.folder.path)
             Divider()
             ScrollViewReader { proxy in
                 ScrollView {
@@ -141,7 +184,9 @@ struct ChatView: View {
                         }
                         ForEach(item.turns) { turn in
                             VStack(alignment:.leading,spacing:10) {
-                                Text(turn.question).padding(10).background(ink.opacity(0.08)).cornerRadius(8)
+                                Text(turn.question).padding(13).background(ink.opacity(0.08)).cornerRadius(14)
+                                    .frame(maxWidth:.infinity,alignment:.trailing)
+                                Label(item.engine.rawValue,systemImage:"sparkles").font(.headline).foregroundColor(ink)
                                 HStack {
                                     Text(turn.date.formatted()).font(.caption)
                                     Text(turn.model ?? "默认模型").lineLimit(1)
@@ -150,12 +195,12 @@ struct ChatView: View {
                                 if let paths = turn.references, !paths.isEmpty {
                                     Text(paths.joined(separator:" · ")).font(.caption).foregroundColor(muted)
                                 }
-                                if !turn.answer.isEmpty { Text(turn.answer).fixedSize(horizontal:false,vertical:true) }
+                                if !turn.answer.isEmpty { Text(turn.answer).lineSpacing(5).fixedSize(horizontal:false,vertical:true) }
                                 if turn.state == "已完成", let id = item.projectID, desk.projects.contains(where:{ $0.id == id }) {
                                     HStack(spacing:18) {
                                         Button("保存为项目成果") { kind = .results; collecting = turn }
                                         Button("提取待办") { kind = .tasks; collecting = turn }
-                                    }.buttonStyle(.plain).foregroundColor(ink)
+                                    }.buttonStyle(SecondaryAction())
                                 }
                             }.textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
                         }
@@ -165,20 +210,27 @@ struct ChatView: View {
                 .onAppear { proxy.scrollTo("end") }
                 .onChange(of:item.updated) { _ in proxy.scrollTo("end") }
             }
-            Divider()
-            HStack(alignment:.bottom) {
-                TextField("输入分析问题",text:$chat.draft,axis:.vertical)
-                    .lineLimit(2...6).textFieldStyle(.roundedBorder).disabled(chat.running)
-                if chat.running {
-                    ProgressView().controlSize(.small)
-                    Button("停止") { chat.stop() }
-                } else {
-                    Button("发送") { Task { await chat.send() } }.buttonStyle(.borderedProminent)
-                        .keyboardShortcut(.return,modifiers:.command)
-                        .disabled(chat.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || qa)
+            VStack(alignment:.leading,spacing:10) {
+                TextField("提出问题，或添加文件作为参考…",text:$chat.draft,axis:.vertical)
+                    .lineLimit(2...4).textFieldStyle(.plain).disabled(chat.running)
+                HStack {
+                    referenceBar(item)
+                    Spacer(minLength:4)
+                    if chat.running {
+                        ProgressView().controlSize(.small)
+                        Button("停止") { chat.stop() }.buttonStyle(SecondaryAction())
+                    } else {
+                        Button { Task { await chat.send() } } label: {
+                            Image(systemName:"arrow.up").font(.headline).foregroundColor(.white)
+                                .frame(width:32,height:32).background(chat.draft.isEmpty ? muted.opacity(0.5) : ink).clipShape(Circle())
+                        }.buttonStyle(.plain).help("发送 ⌘↩").accessibilityLabel("发送")
+                            .keyboardShortcut(.return,modifiers:.command)
+                            .disabled(chat.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || qa)
+                    }
                 }
-            }
-            referenceBar(item)
+            }.padding(14).background(Color.white).cornerRadius(16)
+                .overlay(RoundedRectangle(cornerRadius:16).stroke(muted.opacity(0.24)))
+                .shadow(color:Color.black.opacity(0.05),radius:7,y:3)
         }
         .sheet(isPresented:$sharing) { PublishSelection(desk:desk,item:item) }
         .sheet(isPresented:$showingFile) {
@@ -233,7 +285,7 @@ struct ChatView: View {
                         Button(id) { chat.configure(title:item.alias ?? "",model:id) }
                     }
                     Button("指定模型 ID…") { configure(item) }
-                }.frame(width:142)
+                }.menuStyle(.borderlessButton).frame(width:132)
                 Button {
                     let panel = NSOpenPanel()
                     panel.directoryURL = item.folder
@@ -243,7 +295,7 @@ struct ChatView: View {
                         chat.selectFiles(chat.references + panel.urls.filter { !chat.references.contains($0) })
                     }
                 } label: { Label("添加文件",systemImage:"paperclip") }.buttonStyle(.plain).foregroundColor(ink)
-                ScrollView(.horizontal,showsIndicators:false) {
+                ScrollView(.horizontal,showsIndicators:true) {
                     HStack {
                         ForEach(chat.references,id:\.self) { file in
                             HStack {

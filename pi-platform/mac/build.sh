@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 out=${1:?absolute build directory with images.tar.gz}
-version=${2:-2.4.0}
+version=${2:-2.4.1}
 work=$(mktemp -d "$out/build.XXXXXX")
 echo "$work"
 app="$work/disk/Multica PI.app"
@@ -12,7 +12,7 @@ extras=(NativeChecks.swift)
 bundle=org.multicapi.local.desktop
 if [[ ${PI_PREVIEW:-0} == 1 ]]; then
   extras+=(-D PREVIEW)
-  bundle=org.multicapi.local.preview24
+  bundle=org.multicapi.local.preview241
 fi
 if [[ ${PI_WEB_DESK:-0} == 1 ]]; then
   extras=(-D WEB_DESK Checks.swift Assets.swift WebDesk.swift)

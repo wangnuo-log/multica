@@ -59,25 +59,53 @@ struct TeamView: View {
                           },secondaryButton:.cancel(Text("取消")))
                 }
             }
-            if desk.pendingText != nil {
-                HStack {
-                    Text("已选本机内容 · 选择目标空间后预览").foregroundColor(ink)
-                    Button("放弃草稿") { desk.pendingText = nil }
-                }
+            if let draft = desk.pendingText {
+                VStack(alignment:.leading,spacing:9) {
+                    HStack {
+                        Label("联合发布草稿",systemImage:"doc.text").font(.headline)
+                        Text("\(draft.count) 字 · 尚未发送").font(.caption).foregroundColor(muted)
+                        Spacer()
+                        Button("放弃草稿") { desk.pendingText = nil }
+                    }
+                    Text(draft).lineLimit(2).frame(maxWidth:.infinity,alignment:.leading)
+                    if desk.api == nil { Text("登录后选择接收空间").foregroundColor(muted) }
+                }.padding(14).background(paper).cornerRadius(12)
             }
             if desk.pane == .team && !desk.spaces.isEmpty {
                 HStack {
-                    Menu(desk.online?.space.name ?? "选择工作区") {
+                    Text(desk.pendingText == nil ? "当前空间" : "发布到").font(.headline)
+                    Menu(desk.online?.space.name ?? "选择团队空间") {
                         ForEach(desk.spaces) { space in
                             Button(space.name) { desk.run { try await desk.sync(space) } }
                         }
-                    }.frame(width:175)
+                    }.frame(width:194)
+                    Spacer()
                     if let space = desk.online?.space {
-                        Button("同步最新") { desk.run { try await desk.sync(space) } }
-                        Button("保存离线副本") { confirm = true }
-                        Spacer()
-                        Button(desk.pendingText == nil ? "向团队发任务…" : "预览联合发布…") { desk.compose = true }.buttonStyle(.borderedProminent)
-                    } else { Text("选择后读取团队项目和任务，不上传本机数据。").foregroundColor(muted) }
+                        Menu {
+                            Button("同步最新") { desk.run { try await desk.sync(space) } }
+                            Button("保存离线副本") { confirm = true }
+                        } label: { Image(systemName:"ellipsis.circle") }
+                            .menuStyle(.borderlessButton).frame(width:38).help("同步与离线副本")
+                        Button(desk.pendingText == nil ? "新建团队任务" : "编辑并预览") { desk.compose = true }
+                            .buttonStyle(.borderedProminent)
+                    }
+                }
+                if desk.online == nil {
+                    ScrollView {
+                        VStack(alignment:.leading,spacing:10) {
+                            Text("选择空间以查看项目和任务，不会自动发布。").foregroundColor(muted)
+                            ForEach(desk.spaces) { space in
+                                Button { desk.run { try await desk.sync(space) } } label: {
+                                    HStack {
+                                        Image(systemName:"person.2.fill").foregroundColor(ink)
+                                        Text(space.name).font(.headline)
+                                        Spacer()
+                                        Image(systemName:"chevron.right").foregroundColor(muted)
+                                    }.padding(17).background(paper).cornerRadius(10).contentShape(Rectangle())
+                                }.buttonStyle(.plain)
+                            }
+                        }
+                    }
                 }
             }
             if let snapshot = desk.snapshot {
@@ -138,7 +166,11 @@ struct TeamView: View {
     }
 
     func content(_ snapshot: Snapshot) -> some View {
-        VStack(alignment:.leading,spacing:12) {
+        let matches = snapshot.issues.filter { row in
+            (desk.project.isEmpty || row.project_id == desk.project) &&
+            (desk.search.isEmpty || row.title.localizedCaseInsensitiveContains(desk.search))
+        }
+        return VStack(alignment:.leading,spacing:12) {
             HStack {
                 Text(snapshot.space.name).fontWeight(.semibold)
                 Text(snapshot.date,style:.date)
@@ -155,10 +187,13 @@ struct TeamView: View {
             }
             ScrollView {
                 LazyVStack(spacing:8) {
-                    ForEach(snapshot.issues.filter { row in
-                        (desk.project.isEmpty || row.project_id == desk.project) &&
-                        (desk.search.isEmpty || row.title.localizedCaseInsensitiveContains(desk.search))
-                    }) { row in
+                    if matches.isEmpty {
+                        VStack(spacing:10) {
+                            Image(systemName:"tray").font(.title)
+                            Text(snapshot.issues.isEmpty ? "这个空间暂无任务" : "没有匹配的团队任务")
+                        }.padding(.top,22).foregroundColor(muted)
+                    }
+                    ForEach(matches) { row in
                         Button { desk.detail = row } label: {
                             HStack {
                                 Text(row.identifier ?? "任务").font(.caption).foregroundColor(ink)
@@ -225,7 +260,7 @@ struct Composer: View {
             HStack {
                 Spacer()
                 Button("取消") { dismiss() }
-                Button("确认发送…") { confirmed = true }.disabled(title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                Button("预览并确认…") { confirmed = true }.buttonStyle(.borderedProminent).disabled(title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
             }
         }.padding(24).frame(width:510).disabled(desk.busy)
         .onAppear {
@@ -305,28 +340,45 @@ struct PublishSelection: View {
     @ObservedObject var desk: Desk
     let item: AnalysisChat
     @Environment(\.dismiss) var dismiss
-    @State private var selection = Set<Int>()
+    @State private var selection = Set<String>()
+    struct Part: Identifiable {
+        let id, name, text: String
+    }
 
-    var parts: [String] {
-        item.turns.flatMap { [$0.question,$0.answer] }.filter { !$0.isEmpty }
-        + desk.rows.filter { !$0.archived && $0.sourceChat == item.id && [.tasks,.results].contains($0.kind) }
-            .map { $0.title + "\n" + $0.note }
+    var parts: [Part] {
+        var result = [Part]()
+        for turn in item.turns {
+            result.append(Part(id:"q"+turn.id.uuidString,name:"我的问题",text:turn.question))
+            if !turn.answer.isEmpty {
+                result.append(Part(id:"a"+turn.id.uuidString,name:"模型回复",text:turn.answer))
+            }
+        }
+        for row in desk.rows where !row.archived && row.sourceChat == item.id && [.tasks,.results].contains(row.kind) {
+            result.append(Part(id:"r"+row.id,name:row.kind.rawValue,text:row.title + "\n" + row.note))
+        }
+        return result
     }
 
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
             Text("联合发布到团队").font(.title2.bold())
             Text("仅勾选需要分享的内容。下一步选择团队空间，编辑并预览任务。").foregroundColor(muted)
-            List(parts.indices,id:\.self) { i in
-                Toggle(isOn:Binding(get:{ selection.contains(i) },set:{ on in
-                    if on { selection.insert(i) } else { selection.remove(i) }
-                })) { Text(parts[i]).lineLimit(4) }
+            List(parts) { part in
+                Toggle(isOn:Binding(get:{ selection.contains(part.id) },set:{ on in
+                    if on { selection.insert(part.id) } else { selection.remove(part.id) }
+                })) {
+                    VStack(alignment:.leading,spacing:5) {
+                        Text(part.name).font(.caption.bold()).foregroundColor(ink)
+                        Text(part.text).lineLimit(4)
+                    }.padding(.vertical,5)
+                }
             }
             HStack {
                 Button("取消") { dismiss() }
                 Spacer()
+                Text("已选 \(selection.count) 项").foregroundColor(muted)
                 Button("选择团队空间") {
-                    let body = selection.sorted().map { parts[$0] }.joined(separator:"\n\n")
+                    let body = parts.filter { selection.contains($0.id) }.map(\.text).joined(separator:"\n\n")
                     dismiss()
                     desk.switchTo(.team)
                     desk.pendingText = body

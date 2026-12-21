@@ -36,14 +36,18 @@ existing entries before retrying a partial save. 阶段成果 remains a private
 chat note. It does not create a project record.
 
 分享 opens team mode. Sign in and choose a workspace if necessary, then
-open 向团队发任务. The result title is prefilled. The body starts empty.
+open 新建团队任务. The result title is prefilled. The body starts empty.
 Use 填入成果正文供编辑 only when desired and review what to send. This
 creates a team issue. Conversation history, references and attachments
 are not automatically included. Review the text for private details.
 
 ## Local analysis
 
-Choose 本机 AI 对话, select Codex or Claude Code, then 独立对话.
+Choose 本机 AI 对话 and use the compose icon at the top of the conversation
+list to start a Codex or Claude Code chat. Collapse individual projects
+with the disclosure arrows or hide the list with the sidebar button.
+The ellipsis menu on a thread includes rename, milestone notes and a new
+conversation in the same folder. The model menu is below the input.
 Only select a trusted directory. Each chat fixes its engine and directory.
 The app searches ~/.local/bin, Homebrew, /usr/local/bin, the Codex app
 resources and the launch PATH. Install and sign in to the CLI separately.
@@ -66,6 +70,9 @@ unfinished turn is marked on reopen. No background worker or automatic
 replay is provided.
 
 ## Personal automation and profile
+
+Filter routines by enabled or paused state and profile entries by confirmed
+or inferred status. A completed attempt disables manual reruns for the day.
 
 自动化 runs in the open app on launch and every 30 seconds. Daily and weekly
 rules use local time. A manual run counts toward the same one-attempt limit
@@ -97,7 +104,7 @@ private offline payload and signing credentials are outside the repository.
 cd pi-platform/mac
 out=$(mktemp -d "$HOME/PI-build.XXXXXX")
 WORKBENCH_IMAGE=pi-workbench:local bash images.sh "$out"
-bash build.sh "$out" 2.4.0
+bash build.sh "$out" 2.4.1
 ```
 
 The resulting DMG contains an ad hoc signed app and an Applications link.
@@ -125,7 +132,7 @@ WebKit session. Sign in there separately. Reopening starts a fresh session.
 
 Use 查看邀请 to accept pending invitations. Select a workspace to switch.
 In a chat choose 联合发布, select questions, answers or linked records and
-choose a workspace. Review the title, body and destination project before
+choose a workspace. The selection stays local until confirmed. Choose 编辑并预览 to review the title, body and destination project before
 confirming. This creates a separate team issue under server access rules.
 Leaving team mode discards the pending selection.
 
@@ -201,9 +208,9 @@ through all seven states; each column scrolls vertically. Project details and
 analysis milestones scroll within their content areas so input controls stay
 inside the window.
 
-`PI_PREVIEW=1 bash build.sh "$out" 2.4.0` creates a separate preview identity.
-Its window is titled `Multica PI 2.4 · 离线模拟试用` and it uses
-`~/Library/Application Support/Multica PI 2.4 Preview`. Open that app from
+`PI_PREVIEW=1 bash build.sh "$out" 2.4.1` creates a separate preview identity.
+Its window is titled `Multica PI 2.4.1 · 离线模拟试用` and it uses
+`~/Library/Application Support/Multica PI 2.4.1 Preview`. Open that app from
 its build folder to try it alongside the installed client. Do not drag a
 preview over the installed app. The native preview skips Docker assets and DMG creation. It simulates model replies and two teams in memory. Real API calls, CLI launches and legacy tools are disabled. The preview does not import personal data.
 
