@@ -151,26 +151,42 @@ struct Composer: View {
     @State private var error = ""
     @Environment(\.dismiss) var dismiss
 
+    var summary: String {
+        let team = desk.online?.space.name ?? ""
+        let target = desk.online?.projects.first { $0.id == project }?.title ?? "不指定项目"
+        return "\(team) / \(target)\n\(title)\n\(note)"
+    }
+
+    var sourcePicker: some View {
+        Picker("来源",selection:$source) {
+            Text("新建团队任务").tag("")
+            ForEach(desk.rows.filter { ($0.kind == .tasks || $0.kind == .results) && !$0.archived }) {
+                Text($0.kind.rawValue + " · " + $0.title).tag($0.id)
+            }
+        }.onChange(of:source) { value in
+            title = desk.rows.first { $0.id == value }?.title ?? ""
+            note = ""
+        }
+    }
+
     var body: some View {
         VStack(alignment:.leading,spacing:16) {
             Text("发送到 " + (desk.online?.space.name ?? "")).font(.title2.bold())
-            Picker("来源",selection:$source) {
-                Text("新建团队任务").tag("")
-                ForEach(desk.rows.filter { $0.kind == .tasks && !$0.archived }) {
-                    Text($0.title).tag($0.id)
-                }
-            }.onChange(of:source) { value in
-                title = desk.rows.first { $0.id == value }?.title ?? ""
-                note = ""
-            }
+            sourcePicker
             Picker("团队项目",selection:$project) {
                 Text("不指定项目").tag("")
                 ForEach(desk.online?.projects ?? []) { Text($0.title).tag($0.id) }
             }
             TextField("发送的标题",text:$title)
-            Text("发送的说明（手工填写）")
+            HStack {
+                Text("发送的说明")
+                Spacer()
+                if let result = desk.rows.first(where:{ $0.id == source && $0.kind == .results }) {
+                    Button("填入成果正文供编辑") { note = result.note }.disabled(!note.isEmpty)
+                }
+            }
             TextEditor(text:$note).frame(height:100).border(Color.gray.opacity(0.3))
-            Text("只发送上面的标题、说明和团队项目。不附带本机评论、原说明或文件。发送后两边独立编辑。")
+            Text("只发送上面的标题、说明和团队项目。不会自动附带本机评论、对话或文件。发送后两边独立编辑。")
                 .foregroundColor(muted).fixedSize(horizontal:false,vertical:true)
             if !error.isEmpty { Text(error).foregroundColor(.red) }
             HStack {
@@ -179,6 +195,12 @@ struct Composer: View {
                 Button("确认发送…") { confirmed = true }.disabled(title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
             }
         }.padding(24).frame(width:510).disabled(desk.busy)
+        .onAppear {
+            if let row = desk.shareSource {
+                source = row.id
+                title = row.title
+            }
+        }
         .alert("确定发送给团队成员？",isPresented:$confirmed) {
             Button("取消",role:.cancel) {}
             Button("发送") {
@@ -189,7 +211,9 @@ struct Composer: View {
                     } catch { self.error = error.localizedDescription }
                 }
             }
-        } message: { Text(title + "\n" + note) }
+        } message: {
+            Text(summary)
+        }
     }
 }
 

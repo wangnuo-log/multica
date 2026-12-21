@@ -12,6 +12,48 @@ import Foundation
         }
         let good = try Team.endpoint(" https://team.example:8443/ ")
         precondition(good.appendingPathComponent("api/me").absoluteString == "https://team.example:8443/api/me")
+        let projectStore = root.appendingPathComponent("personal")
+        let desk = try Desk(directory:projectStore)
+        let local = LocalChat(directory:projectStore.appendingPathComponent("LocalChats"),path:path)
+        if CommandLine.arguments.last == "seed" {
+            var project = Record(.projects,"Research")
+            project.analysisFolder = folder
+            try desk.save(project)
+            let file = folder.appendingPathComponent("notes A.txt")
+            let external = root.appendingPathComponent("elsewhere")
+            let link = folder.appendingPathComponent("link")
+            for url in [file,external] { try "file body".write(to:url,atomically:true,encoding:.utf8) }
+            try FileManager.default.createSymbolicLink(at:link,withDestinationURL:external)
+            for bad in [external,link,folder] {
+                precondition((try? LocalChat.relativePaths([bad],in:folder)) == nil)
+            }
+            for engine in Engine.allCases {
+                local.create(engine,folder:folder,projectID:project.id)
+                local.selectFiles([file])
+                local.draft = "research"
+                await local.send()
+                precondition(local.current?.turns.last?.state == "已完成",local.message)
+                precondition(local.current?.turns.last?.references == ["notes A.txt"] && local.references.isEmpty)
+            }
+            let item = local.current!
+            var turn = item.turns.last!
+            turn.answer = "- [ ] Check source\n- [x] Done\n- [ ] Check source\n* [ ] Review"
+            precondition(turn.suggestions == ["Check source","Review"])
+            try desk.validateTasks(turn.suggestions,turn:turn)
+            precondition(desk.rows.count == 1)
+            try desk.collect(turn,from:item,kind:.results,title:"Summary",note:"Edited")
+            try desk.collect(turn,from:item,kind:.tasks,title:"Check source",note:"")
+            precondition((try? desk.validateTasks(turn.suggestions,turn:turn)) == nil)
+            precondition((try? desk.collect(turn,from:item,kind:.results,title:"Again",note:"")) == nil)
+        } else {
+            let project = desk.projects.first!
+            precondition(project.analysisFolder?.lastPathComponent == "project space")
+            precondition(local.chats.count == 2 && local.chats.allSatisfy { $0.projectID == project.id })
+            let children = desk.rows.filter { $0.project == project.id }
+            precondition(children.count == 2 && children.allSatisfy { $0.sourceChat == local.current?.id })
+            precondition(children.contains { $0.kind == .results && $0.note == "Edited" })
+        }
+        print("PASS project references, decisions and persistence")
         for engine in Engine.allCases {
             let dir = root.appendingPathComponent(engine.rawValue)
             let chat = LocalChat(directory:dir,path:path)

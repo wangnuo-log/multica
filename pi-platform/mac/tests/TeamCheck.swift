@@ -49,6 +49,14 @@ import Foundation
             _ = try await api.comment("Team reply",issue:row,space:first)
             let comments = try await api.comments(row,space:first)
             guard comments.first?.content == "Team reply" else { throw Problem("No team reply") }
+            var result = Record(.results,"Private research")
+            result.note = "Private report and draft"
+            try desk.save(result)
+            try await desk.send("Shared QA result",note:"Approved text",project:project.id,source:result)
+            guard desk.rows.first(where:{ $0.id == result.id })?.note == result.note else {
+                throw Problem("Private report changed")
+            }
+            print("PASS explicit edited result")
             try desk.keepCopy()
             desk.signOut()
             guard desk.api == nil, desk.online == nil, desk.pane == .personal else { throw Problem("Sign out") }

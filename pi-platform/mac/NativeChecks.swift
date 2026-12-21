@@ -6,10 +6,12 @@ func runChecks(_ desk: Desk, in view: NSView) {
         do {
             let fresh = desk.rows.isEmpty
             if fresh {
-                desk.chat.create(.codex,folder:site)
-                desk.chat.checkpoint("已完成文献分类，下一步整理证据表。")
-                let project = Record(.projects,"课题计划")
+                var project = Record(.projects,"课题计划")
+                project.analysisFolder = site
+                project.note = "整理项目资料，为下一次组会准备证据表。"
                 try desk.save(project)
+                desk.chat.create(.codex,folder:site,projectID:project.id)
+                desk.chat.checkpoint("已完成文献分类，下一步整理证据表。")
                 for (n,title) in ["整理文献笔记","准备组会材料","核对设备清单"].enumerated() {
                     var task = Record(.tasks,title)
                     task.project = project.id
@@ -30,7 +32,9 @@ func runChecks(_ desk: Desk, in view: NSView) {
                 next.links = [entry.id]
                 try desk.save(next)
                 try desk.save(Record(.calendar,"每周组会"))
-                try desk.save(Record(.results,"研究报告"))
+                var report = Record(.results,"研究报告")
+                report.project = project.id
+                try desk.save(report)
             }
             let rows = try desk.library.all(Record.self)
             guard desk.chat.current?.milestone == "已完成文献分类，下一步整理证据表。",
@@ -40,8 +44,11 @@ func runChecks(_ desk: Desk, in view: NSView) {
                   rows.contains(where: { !$0.comments.isEmpty }),
                   rows.contains(where: { !$0.links.isEmpty }) else { throw Problem("Fixture invalid") }
             for (mode,section,name) in [(Pane.personal,Section.tasks,"local"),(.personal,.knowledge,"graph"),
-                                        (.personal,.calendar,"calendar"),(.chat,.tasks,"chat"),(.team,.tasks,"team"),(.personal,.tasks,"back")] {
-                desk.switchTo(mode,section)
+                                        (.personal,.calendar,"calendar"),(.research,.projects,"project"),(.chat,.tasks,"chat"),(.team,.tasks,"team"),(.personal,.tasks,"back")] {
+                if mode == .research, let project = desk.projects.first {
+                    guard desk.chat.current?.projectID == project.id else { throw Problem("Project binding lost") }
+                    desk.showProject(project.id)
+                } else { desk.switchTo(mode,section) }
                 try await Task.sleep(nanoseconds:800_000_000)
                 guard let rep = view.bitmapImageRepForCachingDisplay(in:view.bounds) else { throw Problem("Snapshot failed") }
                 view.cacheDisplay(in:view.bounds,to:rep)

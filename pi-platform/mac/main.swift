@@ -5,7 +5,7 @@ import WebKit
 let fm = FileManager.default
 let qa = CommandLine.arguments.contains("--self-test")
 let site = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-    .appendingPathComponent(qa ? "Multica PI 2.2 QA" : "Multica PI")
+    .appendingPathComponent(qa ? "Multica PI 2.3 QA" : "Multica PI")
 let port = 24130
 let desktopVersion = Bundle.main.infoDictionary!["CFBundleShortVersionString"] as! String
 let resources = Bundle.main.resourceURL!

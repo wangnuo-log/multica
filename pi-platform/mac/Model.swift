@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum Pane: Equatable { case personal, team, copy, chat }
+enum Pane: Equatable { case personal, team, copy, chat, research }
 
 @MainActor
 final class Desk: ObservableObject {
@@ -25,6 +25,7 @@ final class Desk: ObservableObject {
     @Published var online: Snapshot?
     @Published var copy: Snapshot?
     @Published var compose = false
+    var shareSource: Record?
     var api: Team?
     var snapshot: Snapshot? { pane == .copy ? copy : online }
     var projects: [Record] { rows.filter { $0.kind == .projects && !$0.archived } }
@@ -43,6 +44,7 @@ final class Desk: ObservableObject {
 
     func switchTo(_ mode: Pane, _ area: Section = .tasks) {
         error = ""
+        shareSource = nil
         pane = mode
         section = area
         search = ""
@@ -65,6 +67,28 @@ final class Desk: ObservableObject {
         if let i = rows.firstIndex(where: { $0.id == row.id }) { rows[i] = row }
         else { rows.insert(row,at:0) }
         if row.archived { tabIDs.removeAll { $0 == row.id } }
+    }
+
+    func showProject(_ id: String) {
+        switchTo(.research,.projects)
+        project = id
+    }
+
+    func collect(_ turn: AnalysisChat.Turn, from item: AnalysisChat, kind: Section,
+                 title: String, note: String) throws {
+        guard let project = item.projectID, projects.contains(where:{ $0.id == project }),
+              turn.state == "已完成", item.turns.contains(where:{ $0.id == turn.id }),
+              kind == .results || kind == .tasks else { throw Problem("请先选择有效项目和已完成的分析。") }
+        let name = title.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !rows.contains(where:{ $0.kind == kind && $0.sourceTurn == turn.id &&
+            ($0.title == name || kind == .results) }) else { throw Problem("这项内容已保存，请在项目中查看。") }
+        var record = Record(kind,name)
+        record.project = project
+        record.note = note
+        record.sourceChat = item.id
+        record.sourceTurn = turn.id
+        if kind == .results { record.state = "其他" }
+        try save(record)
     }
 
     func login(_ email: String, _ password: String) async throws {
@@ -97,7 +121,7 @@ final class Desk: ObservableObject {
         guard let current = online, let api = api, pane == .team else { throw Problem("请先连接团队。") }
         let key = api.origin == Team.standard ? current.space.id : api.origin.absoluteString + "|" + current.space.id
         if let source = source, rows.first(where: { $0.id == source.id })?.sent[key] != nil {
-            throw Problem("这项任务已发送到该工作区。")
+            throw Problem("这条记录已发送到该工作区。")
         }
         let result = try await api.send(space:current.space,project:project,title:title,note:note)
         online?.issues.insert(result,at:0)
@@ -197,5 +221,16 @@ extension Desk {
         }
         try save(row)
         return row
+    }
+}
+
+extension Desk {
+    func validateTasks(_ names: [String], turn: AnalysisChat.Turn) throws {
+        var seen = Set(rows.filter { $0.kind == .tasks && $0.sourceTurn == turn.id }.map(\.title))
+        for name in names {
+            let trimmed = name.trimmingCharacters(in:.whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { throw Problem("请补充或移除空白待办。") }
+            guard seen.insert(trimmed).inserted else { throw Problem("已存在同名待办，请修改或移除重复项。") }
+        }
     }
 }

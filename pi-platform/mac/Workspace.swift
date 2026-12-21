@@ -15,7 +15,8 @@ struct DeskView: View {
             Divider()
             VStack(spacing:0) {
                 if desk.pane == .personal { LocalView(desk:desk) }
-                else if desk.pane == .chat { ChatView(chat:desk.chat) }
+                else if desk.pane == .chat { ChatView(chat:desk.chat,desk:desk) }
+                else if desk.pane == .research { ProjectHome(desk:desk,chat:desk.chat) }
                 else { TeamView(desk:desk,legacy:legacy) }
                 if !desk.error.isEmpty || !desk.notice.isEmpty {
                     Divider()
@@ -31,7 +32,7 @@ struct DeskView: View {
         .font(.system(size:14)).tint(ink).preferredColorScheme(.light)
         .sheet(item:$desk.editing) { Editor(desk:desk, item:$0) }
         .sheet(item:$desk.detail) { Detail(desk:desk, item:$0) }
-        .sheet(isPresented:$desk.compose) { Composer(desk:desk) }
+        .sheet(isPresented:$desk.compose,onDismiss:{ desk.shareSource = nil }) { Composer(desk:desk) }
     }
 
     func nav(_ name: String, _ symbol: String, _ active: Bool, action: @escaping () -> Void) -> some View {
@@ -58,7 +59,7 @@ struct DeskView: View {
             Text("我的电脑").font(.caption).foregroundColor(muted).padding(8)
             nav("本机 AI 对话","bubble.left.and.bubble.right",desk.pane == .chat) { desk.switchTo(.chat) }
             ForEach(Section.allCases) { area in
-                nav(area.rawValue,area.symbol,desk.pane == .personal && desk.section == area) {
+                nav(area.rawValue,area.symbol,(desk.pane == .personal || desk.pane == .research) && desk.section == area) {
                     desk.switchTo(.personal,area)
                 }
             }
@@ -228,11 +229,15 @@ struct LocalView: View {
     }
 
     func card(_ row: Record) -> some View {
-        Button { desk.open(row) } label: {
+        Button {
+            if row.kind == .projects && !row.archived { desk.showProject(row.id) }
+            else { desk.open(row) }
+        } label: {
             VStack(alignment:.leading,spacing:8) {
                 HStack {
                     Text(row.title).fontWeight(.semibold).lineLimit(2)
                     Spacer()
+                    if row.kind == .projects && !row.archived { Label("进入项目",systemImage:"chevron.right").foregroundColor(ink) }
                     if row.kind == .finance { Text("¥" + row.amount).monospacedDigit() }
                 }
                 if !row.note.isEmpty { Text(row.note).foregroundColor(muted).lineLimit(2) }

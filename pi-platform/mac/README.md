@@ -1,14 +1,42 @@
 # Multica PI on Intel Macs
 
-Version 2.2 starts in the native SwiftUI personal workspace (macOS 13+).
+Version 2.3 starts in the native SwiftUI personal workspace (macOS 13+).
 The local library and chat history open without Docker, a Multica login or
 a network. Online model calls still require a configured provider.
 The optional PI_WEB_DESK=1 build retains the bundled React workspace and
 read-only team preview. Use its native tools window for local chat.
 
+## Project analysis
+
+Open 项目, create or open a project, choose a trusted folder and use 新建分析.
+Each new analysis captures the project ID and current directory. Changing
+the folder only affects future chats. The project shows its threads,
+results and tasks. Use 来源对话 to reopen the corresponding conversation.
+Existing standalone chats stay independent.
+
+引用文件 selects local files for one turn. The app checks that each resolved
+path is a readable regular file inside the working directory at selection
+and again before launch. It passes relative names, not file contents, to
+the CLI. This is a focus hint, not an access restriction. The CLI may read
+other files and send data to its provider. File support depends on the CLI.
+Activity labels reflect observed CLI events, not estimated percentages.
+
+On completed project replies, 保存为项目成果 opens an editable local draft.
+提取待办 proposes unchecked Markdown checklist items. Edit, add or drop
+items before confirming. Only confirmed items enter the task board.
+A source turn can produce one result and distinct task titles. Check
+existing entries before retrying a partial save. 阶段成果 remains a private
+chat note. It does not create a project record.
+
+分享 opens team mode. Sign in and choose a workspace if necessary, then
+open 向团队发任务. The result title is prefilled. The body starts empty.
+Use 填入成果正文供编辑 only when desired and review what to send. This
+creates a team issue. Conversation history, references and attachments
+are not automatically included. Review the text for private details.
+
 ## Local analysis
 
-Choose 本机 AI 对话, select Codex or Claude Code, then 选择目录并新建.
+Choose 本机 AI 对话, select Codex or Claude Code, then 独立对话.
 Only select a trusted directory. Each chat fixes its engine and directory.
 The app searches ~/.local/bin, Homebrew, /usr/local/bin, the Codex app
 resources and the launch PATH. Install and sign in to the CLI separately.
@@ -44,7 +72,7 @@ private offline payload and signing credentials are outside the repository.
 cd pi-platform/mac
 out=$(mktemp -d "$HOME/PI-build.XXXXXX")
 WORKBENCH_IMAGE=pi-workbench:local bash images.sh "$out"
-bash build.sh "$out" 2.2.0
+bash build.sh "$out" 2.3.0
 ```
 
 The resulting DMG contains an ad hoc signed app and an Applications link.
@@ -70,10 +98,9 @@ credentials are not stored by the native client. The compatibility window
 opens the configured server for team agents in a separate, nonpersistent
 WebKit session. Sign in there separately. Reopening starts a fresh session.
 
-To share one personal task, choose it in the team composer. Review the
+To share one personal task or result, choose it in the team composer. Review the
 title, supply a separate message and select a target project. Confirmation
-creates an independent team issue, without private comments, descriptions
-or files. There is no automatic upload, offline write queue or conflict
+creates an independent team issue, without automatically attaching local comments, source notes or files. There is no automatic upload, offline write queue or conflict
 merge. Do not retry an ambiguous submission before checking the server.
 
 ## Version 1 compatibility
@@ -110,7 +137,7 @@ bash tests/chat.sh
 python3 tests/team_fixture.py
 ```
 
-Run the built binary twice with --self-test. The isolated Multica PI 2.2 QA
+Run the built binary twice with --self-test. The isolated Multica PI 2.3 QA
 profile records seed then reopened in result and captures screenshots.
 No provider call or team login is needed. Use a separate clean QA profile
 when testing the optional web build. For renderer tests use Node 22+ and
@@ -126,7 +153,7 @@ rerun start.sh and repeat smoke.py with verify. Never use production data.
 To test the team API use a dedicated synthetic fixture from the preceding
 step. Compile the test executable separately. The fixture build accepts
 only the test server on 24131 with its matching TLS certificate. The test
-sends one synthetic issue and comment and writes to the fixture directory.
+sends two synthetic issues and one comment and writes to the fixture directory.
 
 ```bash
 swiftc -D TEAM_FIXTURE Library.swift Team.swift LocalChat.swift Model.swift tests/TeamCheck.swift -o "$out/team-test"
