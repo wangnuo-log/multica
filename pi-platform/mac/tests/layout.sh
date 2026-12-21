@@ -13,7 +13,7 @@ cat > "$out/Layout.app/Contents/Info.plist" <<'PLIST'
 <key>CFBundlePackageType</key><string>APPL</string>
 </dict></plist>
 PLIST
-swiftc -D LAYOUT_TEST -target x86_64-apple-macos13 main.swift Library.swift Team.swift Model.swift Personal.swift Workspace.swift PersonalView.swift Editor.swift Collaboration.swift LocalChat.swift History.swift Schedule.swift ImportView.swift ChatView.swift Experience.swift Research.swift tests/LayoutChecks.swift -o "$out/Layout.app/Contents/MacOS/MulticaPI"
+swiftc -j 4 -D LAYOUT_TEST -target x86_64-apple-macos13 main.swift Library.swift Team.swift Model.swift Personal.swift Workspace.swift PersonalView.swift Editor.swift Collaboration.swift LocalChat.swift History.swift Schedule.swift ImportView.swift ChatView.swift Experience.swift Research.swift tests/LayoutChecks.swift -o "$out/Layout.app/Contents/MacOS/MulticaPI"
 PI_LAYOUT_OUTPUT="$out/profile" PI_LAYOUT_ASSERT=1 "$out/Layout.app/Contents/MacOS/MulticaPI" --self-test
 [[ ! -e "$out/profile/failure" ]] || { cat "$out/profile/failure"; exit 1; }
 cat "$out/profile/layout-result.txt"

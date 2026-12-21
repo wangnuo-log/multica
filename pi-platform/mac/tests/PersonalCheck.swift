@@ -45,6 +45,7 @@ import Foundation
         desk.execute(Routine(),at:now)
         precondition(desk.personal.runs.first?.summary != nil && !desk.rows.contains { $0.kind == .results })
         print("PASS schedule, pause, weekly, manual, history, failure, state, restart and dedup")
+        desk.updatePersonal { $0.learning = false }
         var item = AnalysisChat(engine:.codex,folder:dir,projectID:"A")
         item.turns = [.init(question:"Private")]
         desk.updatePersonal { $0.infer([item],names:["A":"Project"]) }
@@ -53,17 +54,29 @@ import Foundation
             $0.learning = true
             $0.infer([item],names:["A":"Project"])
         }
-        precondition(desk.personal.traits.count == 2 && !desk.personal.traits[0].confirmed)
+        precondition(desk.personal.traits.count == 2 && desk.personal.traits.allSatisfy { !$0.confirmed })
+        let first = desk.personal.traits[0].id
+        item.turns.append(.init(question:"整理文献并准备组会"))
+        item.updated = item.updated.addingTimeInterval(1)
         desk.updatePersonal {
-            $0.traits[0].value = "Corrected"
-            $0.traits[0].confirmed = true
-            $0.hidden.insert($0.traits.removeLast().field)
             $0.infer([item],names:["A":"Project"])
+            $0.infer([item],names:["A":"Project"])
+            $0.traits.append(Trait(field:"输出偏好",value:"简洁"))
+            $0.positions = ["profile/test":CGPoint(x:0.3,y:0.6)]
         }
-        precondition(desk.personal.traits.count == 1 && desk.personal.traits[0].value == "Corrected")
+        precondition(desk.personal.traits.count == 5 && desk.personal.traits.first?.id == first)
+        precondition(desk.personal.summary.contains("文献整理") && desk.personal.summary.contains("简洁"))
+        let saved = try Desk(directory:dir)
+        precondition(saved.personal.positions?["profile/test"]?.y == 0.6)
+        precondition(saved.personal.traits.filter(\.confirmed).count == 1)
+        desk.updatePersonal {
+            $0.hidden.insert("任务类型/文献整理")
+            $0.analyze(item,projectName:"Project")
+        }
+        precondition(!desk.personal.summary.contains("文献整理") && desk.personal.summary.contains("会议整理"))
         desk.updatePersonal { $0.clearProfile() }
         let cleared = try Desk(directory:dir)
         precondition(cleared.personal.traits.isEmpty && !cleared.personal.learning && cleared.personal.rules.count == 1)
-        print("PASS opt-in, local inference, correction, suppression and clear")
+        print("PASS learning switch, profile summary, topic deduplication, position reload, suppression and clear")
     }
 }

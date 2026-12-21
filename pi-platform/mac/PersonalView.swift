@@ -17,7 +17,7 @@ struct PersonalView: View {
     var visibleTraits: [Trait] {
         desk.personal.traits.filter { trait in
             (filter == 0 || trait.confirmed == (filter == 1)) &&
-            (!graph || selectedTrait == nil || trait.field == desk.personal.traits.first { $0.id == selectedTrait }?.field)
+            (!graph || selectedTrait == nil || trait.topicKey == desk.personal.traits.first { $0.id == selectedTrait }?.topicKey)
         }
     }
 
@@ -36,13 +36,13 @@ struct PersonalView: View {
                 }
             }
             if profile {
-                Toggle("自动学习常用项目和工具",isOn:Binding(get:{ desk.personal.learning },set:{ value in
+                Toggle("自动积累本机对话词条",isOn:Binding(get:{ desk.personal.learning },set:{ value in
                     desk.updatePersonal {
                         $0.learning = value
                         $0.infer(desk.chat.chats,names:desk.projectNames)
                     }
                 })).toggleStyle(.switch)
-                Text("仅属于当前 Mac 用户。自动学习只统计原生会话，导入画像需另行勾选。画像不会发送给模型或团队。").foregroundColor(muted)
+                Text("仅在本机分析。导入历史需勾选提取画像，内容不会发送给模型或团队。").foregroundColor(muted)
             } else {
                 Text("按本机时间运行，每条规则每天最多一次，手动运行也计入。退出后暂停，当天重开会补跑。").foregroundColor(muted)
             }
@@ -50,8 +50,8 @@ struct PersonalView: View {
             HStack {
             Picker("筛选",selection:$filter) {
                 Text("全部").tag(0)
-                Text(profile ? "本人确认" : "已启用").tag(1)
-                Text(profile ? "本机推断" : "已暂停").tag(2)
+                Text(profile ? "手动偏好" : "已启用").tag(1)
+                Text(profile ? "自动积累" : "已暂停").tag(2)
             }.labelsHidden().pickerStyle(.segmented).frame(width:300)
                 .onChange(of:desk.pane) { _ in filter = 0; selectedTrait = nil }
                 .onChange(of:filter) { _ in selectedTrait = nil }
@@ -67,22 +67,27 @@ struct PersonalView: View {
             ScrollView {
                 LazyVStack(alignment:.leading,spacing:14) {
                     if profile {
+                        VStack(alignment:.leading,spacing:8) {
+                            Label("画像概括",systemImage:"person.text.rectangle").font(.headline).foregroundColor(ink)
+                            Text(desk.personal.summary).font(.body).lineSpacing(4).textSelection(.enabled)
+                            Text("来自 \(Set(desk.personal.traits.compactMap(\.source)).count) 个会话 · \(Set(desk.personal.traits.map(\.topicKey)).count) 个词条 · \(desk.personal.traits.filter(\.confirmed).count) 条手动偏好")
+                                .font(.caption).foregroundColor(muted)
+                        }.padding(16).frame(maxWidth:.infinity,alignment:.leading).background(ink.opacity(0.06)).cornerRadius(12)
                         if graph, !desk.personal.traits.isEmpty {
-                            ProfileGraph(traits:desk.personal.traits.filter { filter == 0 || $0.confirmed == (filter == 1) },selection:$selectedTrait)
+                            ProfileGraph(desk:desk,traits:desk.personal.traits.filter { filter == 0 || $0.confirmed == (filter == 1) },selection:$selectedTrait)
                             if selectedTrait != nil {
-                                Button("显示全部维度") { selectedTrait = nil }
+                                Button("显示全部词条") { selectedTrait = nil }
                             }
                         }
-                        if desk.personal.traits.isEmpty { Text("还没有画像。可手动填写偏好，或开启本机统计。") }
-                        else if visibleTraits.isEmpty { Text("这个分类还没有画像记录。").foregroundColor(muted) }
+                        if !desk.personal.traits.isEmpty && visibleTraits.isEmpty { Text("这个分类还没有画像记录。").foregroundColor(muted) }
                         ForEach(visibleTraits) { trait in
                             VStack(alignment:.leading,spacing:9) {
                                 HStack {
                                     Text(trait.field).font(.headline)
-                                    Label(trait.confirmed ? "本人确认" : "本机推断",systemImage:trait.confirmed ? "checkmark.seal" : "sparkles")
+                                    Label(trait.confirmed ? "手动偏好" : "自动积累",systemImage:trait.confirmed ? "checkmark.seal" : "sparkles")
                                         .font(.caption.bold()).foregroundColor(trait.confirmed ? Color.teal : ink)
                                     Spacer()
-                                    Button(trait.confirmed ? "编辑" : "核对并确认") { editingTrait = trait }
+                                    if trait.confirmed { Button("编辑") { editingTrait = trait } }
                                     Button("删除") { removing = trait }
                                 }
                                 Text(trait.value).textSelection(.enabled)
@@ -108,6 +113,7 @@ struct PersonalView: View {
                 }
             }
         }.padding(26).buttonStyle(SecondaryAction())
+        .onAppear { if profile { desk.updatePersonal { $0.infer(desk.chat.chats,names:desk.projectNames) } } }
         .sheet(item:$editingRule) { RuleEditor(desk:desk,rule:$0) }
         .sheet(item:$editingTrait) { TraitEditor(desk:desk,trait:$0) }
         .alert("清空画像并关闭自动学习？",isPresented:$clear) {
@@ -115,10 +121,14 @@ struct PersonalView: View {
             Button("清空",role:.destructive) { desk.updatePersonal { $0.clearProfile() } }
         } message: { Text("原始对话、任务和项目会保留。") }
         .alert(item:$removing) { trait in
-            Alert(title:Text("删除这条画像？"),primaryButton:.destructive(Text("删除")) {
+            Alert(title:Text("移除这个词条？"),primaryButton:.destructive(Text("删除")) {
                 desk.updatePersonal {
                     $0.traits.removeAll { $0.id == trait.id }
-                    $0.hidden.insert(trait.field)
+                    if !trait.confirmed {
+                        $0.hidden.insert(trait.source == nil ? trait.field : trait.topicKey)
+                        $0.traits.removeAll { !$0.confirmed && $0.topicKey == trait.topicKey }
+                    }
+                    selectedTrait = nil
                 }
             },secondaryButton:.cancel(Text("取消")))
         }
@@ -246,7 +256,7 @@ struct TraitEditor: View {
 
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
-            Text("核对个人偏好").font(.title2.bold())
+            Text("个人偏好").font(.title2.bold())
             Picker("维度",selection:$trait.field) {
                 ForEach(["研究方向","常用项目","常用工具","工作习惯","输出偏好","参与项目","执行工具","会话模型","任务类型","待办线索"],id:\.self) { Text($0).tag($0) }
             }.disabled(desk.personal.traits.contains { $0.id == trait.id })

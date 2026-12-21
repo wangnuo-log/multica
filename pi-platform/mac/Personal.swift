@@ -61,11 +61,16 @@ struct Personal: Codable {
     var rules = [Routine]()
     var runs = [Run]()
     var traits = [Trait]()
-    var learning = false
+    var learning = true
+    var positions: [String:CGPoint]?
+    var analyzed: [String:Date]?
+
     var hidden = Set<String>()
 
     mutating func clearProfile() {
         traits = []
+        positions = positions?.filter { $0.key.hasPrefix("knowledge/") }
+        analyzed = nil
         learning = false
         hidden = []
     }
@@ -73,24 +78,10 @@ struct Personal: Codable {
     mutating func infer(_ chats: [AnalysisChat], names: [String:String]) {
         guard learning else { return }
         let active = chats.filter { !$0.turns.isEmpty && $0.imported != true }
-        func mostUsed(_ values: [String]) -> (String,Int)? {
-            let counts = Dictionary(grouping:values,by: { $0 }).mapValues { $0.count }
-            guard let key = counts.keys.sorted().max(by:{ counts[$0]! < counts[$1]! }) else { return nil }
-            return (key,counts[key]!)
+        for item in active where analyzed?[item.id.uuidString] != item.updated {
+            analyze(item,projectName:names[item.projectID ?? ""])
         }
-        let suggestions = [
-            ("常用项目",mostUsed(active.compactMap { names[$0.projectID ?? ""] })),
-            ("常用工具",mostUsed(active.map { $0.engine.rawValue }))
-        ]
-        for (field,result) in suggestions where !hidden.contains(field) {
-            guard let (value,count) = result, !traits.contains(where:{ $0.field == field && $0.confirmed }) else { continue }
-            let reason = "本机对话统计 · \(active.count) 个非空会话中使用 \(count) 次"
-            if let i = traits.firstIndex(where:{ $0.field == field }) {
-                if traits[i].value != value || traits[i].evidence != reason {
-                    traits[i] = Trait(field:field,value:value,evidence:reason,confirmed:false)
-                }
-            } else { traits.append(Trait(field:field,value:value,evidence:reason,confirmed:false)) }
-        }
+
     }
 }
 
@@ -167,15 +158,23 @@ extension Desk {
 extension Personal {
     mutating func analyze(_ item: AnalysisChat, projectName: String?) {
         let key = item.id
+        if analyzed == nil { analyzed = [:] }
+        analyzed?[key.uuidString] = item.updated
+        let prior = traits.filter { $0.source == key && !$0.confirmed }
         traits.removeAll { $0.source == key && !$0.confirmed }
         let evidence = "\(item.engine.rawValue) · \(item.turns.count) 轮 · \(item.folder.lastPathComponent)"
         func suggest(_ field: String, _ value: String, _ why: String) {
-            guard !value.isEmpty, !hidden.contains(field),
+            let value = String(value.prefix(120))
+            guard !value.isEmpty, !hidden.contains(field), !hidden.contains(field + "/" + value),
                   !traits.contains(where:{ $0.source == key && $0.field == field && ($0.confirmed || $0.value == value) }) else { return }
-            traits.append(Trait(field:field,value:String(value.prefix(120)),evidence:evidence + " · " + why,confirmed:false,source:key))
+            let reason = evidence + " · " + why
+            var trait = prior.first { $0.field == field && $0.value == value } ?? Trait(field:field,value:value,confirmed:false,source:key)
+            if trait.evidence != reason { trait.evidence = reason; trait.date = Date() }
+            traits.append(trait)
         }
-        suggest("参与项目",projectName ?? item.folder.lastPathComponent,projectName == nil ? "工作目录" : "归属项目")
-        suggest("执行工具",item.engine.rawValue,"导入来源")
+        if let name = projectName { suggest("参与项目",name,"归属项目") }
+        else if item.imported == true { suggest("参与项目",item.folder.lastPathComponent,"工作目录") }
+        suggest("执行工具",item.engine.rawValue,"会话来源")
         if let model = item.model { suggest("会话模型",model,"最后记录的模型") }
         let text = item.turns.map(\.question).joined(separator:"\n")
         for (category,words) in [("开发与调试",["修复","代码","编译","bug","测试"]),("文献整理",["文献","论文","综述"]),
@@ -197,5 +196,33 @@ extension Personal {
                 suggest("待办线索",safe,"回复中的未勾选清单，需核对")
             }
         }
+    }
+}
+
+extension Trait {
+    var topicKey: String { field + "/" + value }
+}
+
+extension Personal {
+    var summary: String {
+        func top(_ fields: [String]) -> String {
+            let values = traits.filter { fields.contains($0.field) }.map(\.value)
+            let counts = Dictionary(grouping:values,by:{ $0 }).mapValues { $0.count }
+            return counts.keys.sorted { a,b in
+                counts[a] == counts[b] ? a < b : counts[a]! > counts[b]!
+            }.prefix(3).joined(separator:"、")
+        }
+        var parts = [String]()
+        for (label,fields) in [("主要参与",["参与项目","常用项目"]),("经常处理",["任务类型"]),
+                               ("关注",["研究方向"]),("常用工具是",["执行工具","常用工具"]),
+                               ("工作偏好为",["工作习惯","输出偏好"])] {
+            let value = top(fields)
+            if !value.isEmpty { parts.append(label + "「" + value + "」") }
+        }
+        if parts.isEmpty, !traits.isEmpty {
+            return traits.prefix(3).map { $0.field + " · " + $0.value }.joined(separator:"，")
+        }
+        if parts.isEmpty { return "暂无足够信息。开始本机对话，或在导入时勾选提取任务画像。" }
+        return "你" + parts.joined(separator:"，") + "。"
     }
 }

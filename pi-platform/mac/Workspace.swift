@@ -109,6 +109,7 @@ struct DeskView: View {
 }
 
 struct LocalView: View {
+    @State private var example = false
     @ObservedObject var desk: Desk
     var section: Section { desk.section }
     var createLabel: String {
@@ -137,6 +138,15 @@ struct LocalView: View {
                     Text(section.rawValue).font(.system(size:27,weight:.bold))
                 }
                 Spacer()
+                if section == .knowledge {
+                    Button("浏览示例") { example = true }
+                        .sheet(isPresented:$example) {
+                            VStack(alignment:.leading) {
+                                KnowledgeMap(desk:desk,rows:[])
+                                HStack { Spacer(); Button("关闭") { example = false } }
+                            }.padding(22).frame(width:600,height:365)
+                        }
+                }
                 Menu {
                     Button(desk.archived ? "返回当前记录" : "查看已归档") { desk.archived.toggle() }
                     Button("导出当前列表为 CSV…") {
@@ -167,7 +177,7 @@ struct LocalView: View {
                 if desk.archived { Text("已归档").foregroundColor(.orange) }
             }
             if section == .knowledge && !filtered.isEmpty {
-                Graph(nodes:Array(filtered.prefix(10)),select:{ desk.open($0) })
+                KnowledgeMap(desk:desk,rows:Array(filtered.prefix(10)))
                 if filtered.count > 10 { Text("图中显示前 10 项，可搜索缩小范围。").font(.caption) }
             }
             if section == .tasks {
@@ -186,7 +196,7 @@ struct LocalView: View {
                         .datePickerStyle(.graphical).labelsHidden().fixedSize()
                     listing
                 }
-            } else { listing }
+            } else if section == .knowledge && filtered.isEmpty && desk.search.isEmpty && desk.project.isEmpty && !desk.archived { KnowledgeMap(desk:desk,rows:[]) } else { listing }
             Spacer(minLength:0)
         }.padding(26)
     }
@@ -294,38 +304,41 @@ struct LocalView: View {
     }
 }
 
-struct Graph: View {
-    let nodes: [Record]
-    let select: (Record) -> Void
-
-    func point(_ i: Int, _ size: CGSize) -> CGPoint {
-        if nodes.count == 1 { return CGPoint(x:size.width/2,y:size.height/2) }
-        let angle = Double(i)*2*Double.pi/Double(nodes.count)
-        return CGPoint(x:size.width/2 + (size.width/2-76)*cos(angle),
-                       y:size.height/2 + (size.height/2-34)*sin(angle))
-    }
-
+struct KnowledgeMap: View {
+    @ObservedObject var desk: Desk
+    let rows: [Record]
+    @State private var selected = 0
+    static let samples: [Record] = {
+        var a = Record(.knowledge,"文献综述")
+        var b = Record(.knowledge,"检索策略")
+        var c = Record(.knowledge,"筛选记录")
+        var d = Record(.knowledge,"阅读笔记")
+        a.note = "先确定研究问题，再把检索方法和阅读笔记关联到这条综述。"
+        b.note = "按主题词、数据库和时间范围记录检索条件，方便下次复查。"
+        c.note = "记录纳入理由和排除标准，关联对应的检索策略。"
+        d.note = "按研究问题、方法、主要发现和局限整理一篇文献。"
+        d.state = "文献"
+        a.links = [b.id,d.id]
+        b.links = [c.id]
+        c.links = [d.id]
+        return [a,b,c,d]
+    }()
     var body: some View {
-        GeometryReader { geometry in
-            let size = geometry.size
-            ZStack {
-                Path { path in
-                    for (i,row) in nodes.enumerated() {
-                        for link in row.links {
-                            if let other = nodes.firstIndex(where: { $0.id == link }) {
-                                path.move(to:point(i,size))
-                                path.addLine(to:point(other,size))
-                            }
-                        }
-                    }
-                }.stroke(ink.opacity(0.38),lineWidth:1.8)
-                ForEach(nodes.indices,id:\.self) { i in
-                    Button { select(nodes[i]) } label: {
-                        Text(nodes[i].title).lineLimit(1).frame(width:106).padding(8)
-                            .foregroundColor(.white).background(nodes[i].state == "文献" ? Color.teal : ink).cornerRadius(16)
-                    }.buttonStyle(.plain).position(point(i,size)).help(nodes[i].title)
-                }
-            }
-        }.frame(height:218).background(paper).cornerRadius(12)
+        let example = rows.isEmpty
+        let items = example ? Self.samples : rows
+        let nodes = items.map { row in
+            MovableMap.Node(id:"knowledge/"+row.id,title:row.title,caption:row.state,
+                links:row.links.map { "knowledge/"+$0 },color:row.state == "文献" ? .teal : ink)
+        }
+        if example {
+            Text("示例 · 文献综述知识库（仅预览，不写入个人资料）").font(.headline)
+        }
+        MovableMap(desk:desk,nodes:nodes,profile:false,example:example) { i in
+            if example { selected = i } else { desk.open(items[i]) }
+        }
+        if example {
+            Text(items[selected].title + "  ·  " + items[selected].note).lineSpacing(4)
+            Spacer()
+        }
     }
 }

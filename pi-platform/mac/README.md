@@ -1,6 +1,6 @@
 # Multica PI on Intel Macs
 
-Version 2.5.1 starts in the native SwiftUI personal workspace (macOS 13+).
+Version 2.5.2 starts in the native SwiftUI personal workspace (macOS 13+).
 The local library and chat history open without Docker, a Multica login or
 a network. Online model calls still require a configured provider.
 The optional PI_WEB_DESK=1 build retains the bundled React workspace and
@@ -117,16 +117,17 @@ replay is provided.
 
 ## Personal automation and profile
 
-Filter routines by enabled or paused state and profile entries by confirmed
-or inferred status. Automation shows enabled rules, today's successful and
+Filter routines by enabled or paused state and profile entries by manual
+or automatic origin. Automation shows enabled rules, today's successful and
 failed attempts, the next eligible time, and expandable execution history.
 Any attempt disables manual reruns for the day, including failed attempts.
 A manual run before the scheduled time defers the next attempt to a later day.
 
-Profile opens a graph grouped by dimension around the local user. Select a
-node to filter its evidence cards, or switch to the accessible list to inspect,
-correct or delete entries. Lines indicate ownership, not inferred research
-relationships. Confirmed and inferred entries keep their source labels.
+The profile summary ranks local tasks, projects, tools and preferences.
+Drag a topic to reposition it, or select it to see the supporting sessions.
+Manual preferences have a save confirmation. Automatic topics accrue directly.
+Empty local knowledge libraries show an interactive, read-only literature
+review example. Sample nodes never enter the library or profile.
 
 自动化 runs in the open app on launch and every 30 seconds. Daily and weekly
 rules use local time. A manual run counts toward the same one-attempt limit
@@ -137,9 +138,9 @@ task listing outstanding items. Meeting rules extract unchecked Markdown
 items from pasted notes. Custom reminders create a task with the supplied
 description. Open generated items from the run history to change status.
 
-我的画像 belongs to the current Mac library. Manual entries and confirmations
-take precedence. Optional ongoing learning counts nonempty native chats by project and
-engine only. Deleting an inferred field suppresses that field. Clearing
+我的画像 belongs to the current Mac library. New profiles learn from native chats
+by default. Pause this in 我的画像. Import analysis is separately opt-in.
+Removing an automatic topic suppresses it across sources. Clearing
 resets the profile and turns learning off. Profile data, rules, pasted
 notes and run links are stored locally in personal.json. They are never
 automatically included in a prompt or team publication.
@@ -158,7 +159,7 @@ private offline payload and signing credentials are outside the repository.
 cd pi-platform/mac
 out=$(mktemp -d "$HOME/PI-build.XXXXXX")
 WORKBENCH_IMAGE=pi-workbench:local bash images.sh "$out"
-bash build.sh "$out" 2.5.1
+bash build.sh "$out" 2.5.2
 ```
 
 The resulting DMG contains an ad hoc signed app and an Applications link.
@@ -184,7 +185,8 @@ the error and last-read timestamp remain visible. Switching spaces clears the
 old list before requesting the new one. Refresh pauses while editing, viewing
 a task or connection settings; it is polling, not a WebSocket subscription.
 The read-only Gantt view uses start and due dates and marks today, overdue
-and completed tasks. A single date appears as a one-day marker. Missing or
+and completed tasks. Change the day/week/month scale, drag horizontally,
+jump to today or click an offscreen period to locate that task. A single date appears as a one-day marker. Missing or
 reversed ranges are grouped separately. Filter by project, assignee or
 status and switch to the list. Project and issue pages use the reported
 total and offset. If names cannot be resolved, assignee IDs remain visible. Only an explicit save keeps a single offline copy
@@ -273,9 +275,9 @@ through all seven states; each column scrolls vertically. Project details and
 analysis milestones scroll within their content areas so input controls stay
 inside the window.
 
-`PI_PREVIEW=1 bash build.sh "$out" 2.5.1` creates a separate preview identity.
-Its window is titled `Multica PI 2.5.1 · 离线模拟试用` and it uses
-`~/Library/Application Support/Multica PI 2.5.1 Preview`. Open that app from
+`PI_PREVIEW=1 bash build.sh "$out" 2.5.2` creates a separate preview identity.
+Its window is titled `Multica PI 2.5.2 · 离线模拟试用` and it uses
+`~/Library/Application Support/Multica PI 2.5.2 Preview`. Open that app from
 its build folder to try it alongside the installed client. Do not drag a
 preview over the installed app. The native preview skips Docker assets and DMG creation. It simulates model replies and two teams in memory. Real API calls, CLI launches and legacy tools are disabled. The preview does not import personal data.
 
@@ -289,13 +291,13 @@ runner cannot substitute for this GUI test.
 
 ## Isolated connected trial
 
-`PI_CLIENT_TRIAL=1 bash build.sh "$out" 2.5.1` builds a separate native app with
+`PI_CLIENT_TRIAL=1 bash build.sh "$out" 2.5.2` builds a separate native app with
 real CLI execution and team HTTPS requests. It uses
-`~/Library/Application Support/Multica PI 2.5.1 Connected Trial` and bundle ID
-`org.multicapi.local.connectedtrial251`; it never opens the installed app's
+`~/Library/Application Support/Multica PI 2.5.2 Connected Trial` and bundle ID
+`org.multicapi.local.connectedtrial252`; it never opens the installed app's
 personal library. It has no sample records or model account bundled. Open
 团队空间 → 连接设置 and supply your own trusted server origin, email and password.
-The connected build starts on the chat page in a separate 2.5.1 library.
+The connected build starts on the chat page in a separate 2.5.2 library.
 Opening team login tests the default localhost address via GET /api/me
 without credentials. An HTTP 401 confirms reachability only. For other
 origins, click 检测连接 explicitly. Login automatically reads projects and
