@@ -13,6 +13,15 @@ func runChecks(_ desk: Desk, in view: NSView) {
             let rich = MarkdownBlock.parse("标题\r\n===\r\n> 一\n> 二\n| 列 | 值 |\n| :- | -: |\n| a\\|b | \u{60}x|y\u{60} |\n  - [x] 完成")
             precondition(rich.map(\.kind) == [.heading,.quote,.table,.list])
             precondition(rich[2].rows[1] == ["a|b","\u{60}x|y\u{60}"] && rich[3].level == 2)
+            let json = MarkdownBlock.parse(###"{"output":"## 标题\n- 第一项"}"###)
+            precondition(json.first?.kind == .embedded && json.first?.rows.first?.first == "## 标题\n- 第一项")
+            let strong = MarkdownReply.formatted("** 加粗**正文 \u{60}**\u{60}")
+            precondition(String(strong.characters) == " 加粗正文 **")
+            precondition(strong.runs.contains { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true })
+            let same = UUID()
+            let terms = (0..<24).map { Trait(field:"词条",value:String($0),confirmed:false,source:same) }
+            let graph = ProfileGraph.graph(terms + [terms[0]])
+            precondition(graph.count == 24 && graph.contains { !$0.links.isEmpty })
             var project = Record(.projects,"【模拟数据】科研项目与组会材料整理")
             project.analysisFolder = site
             project.note = String(repeating:"整理文献证据、核对实验记录并准备组会。",count:12)
@@ -144,13 +153,27 @@ func runChecks(_ desk: Desk, in view: NSView) {
             let blankLibrary = try Desk(directory:site.appendingPathComponent("example-fixture"))
             try await capturePanel(KnowledgeMap(desk:blankLibrary,rows:[]).frame(width:620,height:310).padding(16),"example")
             precondition(blankLibrary.rows.isEmpty)
+            let excerpt = """
+            ## 文献阅读计划
+            请按 **优先级** 梳理以下材料。
+            | 类型 | 数量 |
+            | --- | --- |
+            | 综述 | 3 篇 |
+            | 原始研究 | 5 篇 |
+            """
+            try await capturePanel(VStack(alignment:.leading,spacing:12) {
+                Text("模拟导入会话 · 提问").font(.caption).foregroundColor(muted)
+                MarkdownReply(source:excerpt).padding(14).background(paper).cornerRadius(12)
+                Text("回复").font(.caption).foregroundColor(muted)
+                MarkdownReply(source:"### 建议顺序\n- [x] 先读综述，建立术语表\n- [ ] 对照原始研究，标记研究设计\n> 结论请回到原文核实。")
+            }.padding(22).frame(width:610),"imported-markdown")
             let demoNodes = [MovableMap.Node(id:"profile/demo",title:"文献整理",caption:"任务类型",links:[],color:ink)]
             let map = MovableMap(desk:desk,nodes:demoNodes,profile:true,example:false) { _ in }
-            let host = NSHostingView(rootView:map.frame(width:600,height:230).background(Color.white))
+            let host = NSHostingView(rootView:map.frame(width:600,height:300).background(Color.white))
             panel.contentView = host
             panel.makeKeyAndOrderFront(nil)
             try await Task.sleep(nanoseconds:400_000_000)
-            for (type,x,y) in [(NSEvent.EventType.leftMouseDown,139,105),(.leftMouseDragged,176,90),(.leftMouseDragged,206,64),(.leftMouseUp,206,64)] {
+            for (type,x,y) in [(NSEvent.EventType.leftMouseDown,139,156),(.leftMouseDragged,176,128),(.leftMouseDragged,206,101),(.leftMouseUp,206,101)] {
                 let event = NSEvent.mouseEvent(with:type,location:NSPoint(x:x,y:y),modifierFlags:[],
                     timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:panel.windowNumber,context:nil,
                     eventNumber:0,clickCount:1,pressure:1)!

@@ -191,7 +191,7 @@ struct ChatView: View {
                         }
                         ForEach(item.turns) { turn in
                             VStack(alignment:.leading,spacing:10) {
-                                Text(turn.question).padding(13).background(ink.opacity(0.08)).cornerRadius(14)
+                                MarkdownReply(source:turn.question).padding(13).background(ink.opacity(0.08)).cornerRadius(14)
                                     .frame(maxWidth:.infinity,alignment:.trailing)
                                 Label(item.engine.rawValue,systemImage:"sparkles").font(.headline).foregroundColor(ink)
                                 HStack {
@@ -203,6 +203,9 @@ struct ChatView: View {
                                     Text(paths.joined(separator:" · ")).font(.caption).foregroundColor(muted)
                                 }
                                 if !turn.answer.isEmpty { MarkdownReply(source:turn.answer) }
+                                else if item.imported == true && turn.state != "分析中" {
+                                    Text("原记录暂无文字回复").font(.caption).foregroundColor(muted)
+                                }
                                 if turn.state == "已完成", item.projectID == nil || desk.projects.contains(where:{ $0.id == item.projectID }) {
                                     HStack(spacing:18) {
                                         Button("提取待办") { collecting = turn }

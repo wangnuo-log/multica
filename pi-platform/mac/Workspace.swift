@@ -177,8 +177,7 @@ struct LocalView: View {
                 if desk.archived { Text("已归档").foregroundColor(.orange) }
             }
             if section == .knowledge && !filtered.isEmpty {
-                KnowledgeMap(desk:desk,rows:Array(filtered.prefix(10)))
-                if filtered.count > 10 { Text("图中显示前 10 项，可搜索缩小范围。").font(.caption) }
+                KnowledgeMap(desk:desk,rows:filtered)
             }
             if section == .tasks {
                 VStack(alignment:.leading,spacing:6) {
@@ -318,10 +317,22 @@ struct KnowledgeMap: View {
         c.note = "记录纳入理由和排除标准，关联对应的检索策略。"
         d.note = "按研究问题、方法、主要发现和局限整理一篇文献。"
         d.state = "文献"
+        var e = Record(.knowledge,"证据表")
+        var f = Record(.knowledge,"关键词")
+        var g = Record(.knowledge,"纳入标准")
+        var h = Record(.knowledge,"研究问题")
+        e.note = "逐篇记录研究设计和主要结论，回链到阅读笔记。"
+        f.note = "为核心概念列出同义词，并记录检索范围。"
+        g.note = "先明确研究对象、资料类型和时间跨度。"
+        h.note = "将综述目标拆成可以检索和核对的问题。"
+        e.links = [d.id,a.id]
+        f.links = [b.id]
+        g.links = [b.id,c.id]
+        h.links = [a.id,f.id]
         a.links = [b.id,d.id]
         b.links = [c.id]
         c.links = [d.id]
-        return [a,b,c,d]
+        return [a,h,f,b,g,c,d,e]
     }()
     var body: some View {
         let example = rows.isEmpty

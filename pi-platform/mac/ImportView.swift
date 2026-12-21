@@ -8,6 +8,7 @@ struct ImportView: View {
     @State private var selected = Set<String>()
     @State private var focus: HistorySource?
     @State private var preview = ""
+    @State private var excerpts = [AnalysisChat.Turn]()
     @State private var query = ""
     @State private var tool = ""
     @State private var days = 0
@@ -49,18 +50,18 @@ struct ImportView: View {
     }
 
     func inspect(_ source: HistorySource) async {
+        excerpts = []
         focus = source
         if let issue = source.issue { preview = issue; return }
         preview = "正在预览…"
-        let text = await Task.detached(priority:.userInitiated) {
-            do {
-                let chat = try source.load()
-                return "\(chat.turns.count) 轮 · 最近 3 轮节选\n\n" + chat.turns.suffix(3).map {
-                    String($0.question.prefix(480)) + "\n\n" + ($0.answer.isEmpty ? "原记录暂无文字回复" : String($0.answer.prefix(720)))
-                }.joined(separator:"\n\n—\n\n")
-            } catch { return error.localizedDescription }
-        }.value
-        if focus?.id == source.id { preview = text }
+        do {
+            let chat = try await Task.detached(priority:.userInitiated) { try source.load() }.value
+            guard focus?.id == source.id else { return }
+            preview = "\(chat.turns.count) 轮 · 最近 3 轮节选"
+            excerpts = Array(chat.turns.suffix(3))
+        } catch {
+            if focus?.id == source.id { preview = error.localizedDescription }
+        }
     }
 
     func importSelection() async {
@@ -148,6 +149,15 @@ struct ImportView: View {
                         Text(focus?.folder.path ?? "选择左侧会话预览").font(.headline)
                         Text(focus == nil ? "支持 Codex、Claude Code 的 JSONL 目录和 OpenCode 的 SQLite 数据库。原始文件只读，未勾选的会话不会导入。" : preview)
                             .textSelection(.enabled).lineSpacing(3)
+                        if let current = focus {
+                            ForEach(excerpts) { turn in
+                                Divider()
+                                Text("提问").font(.caption.bold()).foregroundColor(ink)
+                                MarkdownReply(source:String(turn.question.prefix(480)))
+                                Text(current.engine.rawValue).font(.caption.bold()).foregroundColor(ink)
+                                MarkdownReply(source:turn.answer.isEmpty ? "原记录暂无文字回复" : String(turn.answer.prefix(720)))
+                            }
+                        }
                     }.frame(maxWidth:.infinity,alignment:.leading)
                 }
             }

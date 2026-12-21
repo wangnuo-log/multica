@@ -1,6 +1,6 @@
 # Multica PI on Intel Macs
 
-Version 2.5.2 starts in the native SwiftUI personal workspace (macOS 13+).
+Version 2.5.3 starts in the native SwiftUI personal workspace (macOS 13+).
 The local library and chat history open without Docker, a Multica login or
 a network. Online model calls still require a configured provider.
 The optional PI_WEB_DESK=1 build retains the bundled React workspace and
@@ -89,10 +89,12 @@ usage, account balance, context limits and compaction status remain explicitly
 unavailable; character counts and attachment bytes are not token occupancy.
 No account balance API is configured and the client does not read provider credentials.
 
-Agent replies and team issue descriptions/comments render headings, inline
+Chat questions, replies, import excerpts and team issue descriptions/comments render headings, inline
 Markdown, lists, checklists, quotes, fenced code and simple pipe tables.
 Code can be copied; long code and tables scroll horizontally. HTML is plain
-text; remote images, math rendering and escaped pipes in tables are not supported.
+text. Table cells support escaped pipes. Remote images and math rendering
+are unsupported. Multiline JSON strings and text/output fields can be
+expanded separately from the raw JSON. Fenced code remains literal.
 Only HTTP/HTTPS links open from replies.
 Only select a trusted directory. Each chat fixes its engine and directory.
 The app searches ~/.local/bin, Homebrew, /usr/local/bin, the Codex app
@@ -124,7 +126,11 @@ Any attempt disables manual reruns for the day, including failed attempts.
 A manual run before the scheduled time defers the next attempt to a later day.
 
 The profile summary ranks local tasks, projects, tools and preferences.
-Drag a topic to reposition it, or select it to see the supporting sessions.
+The graph groups identical topics across sources. Each topic links to up to
+two frequent neighbors from the same sessions. Edges are undirected. Isolated
+topics connect to the center. The knowledge graph uses explicit record links.
+Hover to highlight neighbors, drag a node to reposition it, or select it for
+details. Zoom in to pan. Click the percentage to reset the viewport.
 Manual preferences have a save confirmation. Automatic topics accrue directly.
 Empty local knowledge libraries show an interactive, read-only literature
 review example. Sample nodes never enter the library or profile.
@@ -159,7 +165,7 @@ private offline payload and signing credentials are outside the repository.
 cd pi-platform/mac
 out=$(mktemp -d "$HOME/PI-build.XXXXXX")
 WORKBENCH_IMAGE=pi-workbench:local bash images.sh "$out"
-bash build.sh "$out" 2.5.2
+bash build.sh "$out" 2.5.3
 ```
 
 The resulting DMG contains an ad hoc signed app and an Applications link.
@@ -275,9 +281,9 @@ through all seven states; each column scrolls vertically. Project details and
 analysis milestones scroll within their content areas so input controls stay
 inside the window.
 
-`PI_PREVIEW=1 bash build.sh "$out" 2.5.2` creates a separate preview identity.
-Its window is titled `Multica PI 2.5.2 · 离线模拟试用` and it uses
-`~/Library/Application Support/Multica PI 2.5.2 Preview`. Open that app from
+`PI_PREVIEW=1 bash build.sh "$out" 2.5.3` creates a separate preview identity.
+Its window is titled `Multica PI 2.5.3 · 离线模拟试用` and it uses
+`~/Library/Application Support/Multica PI 2.5.3 Preview`. Open that app from
 its build folder to try it alongside the installed client. Do not drag a
 preview over the installed app. The native preview skips Docker assets and DMG creation. It simulates model replies and two teams in memory. Real API calls, CLI launches and legacy tools are disabled. The preview does not import personal data.
 
@@ -291,13 +297,13 @@ runner cannot substitute for this GUI test.
 
 ## Isolated connected trial
 
-`PI_CLIENT_TRIAL=1 bash build.sh "$out" 2.5.2` builds a separate native app with
+`PI_CLIENT_TRIAL=1 bash build.sh "$out" 2.5.3` builds a separate native app with
 real CLI execution and team HTTPS requests. It uses
-`~/Library/Application Support/Multica PI 2.5.2 Connected Trial` and bundle ID
-`org.multicapi.local.connectedtrial252`; it never opens the installed app's
+`~/Library/Application Support/Multica PI 2.5.3 Connected Trial` and bundle ID
+`org.multicapi.local.connectedtrial253`; it never opens the installed app's
 personal library. It has no sample records or model account bundled. Open
 团队空间 → 连接设置 and supply your own trusted server origin, email and password.
-The connected build starts on the chat page in a separate 2.5.2 library.
+The connected build starts on the chat page in a separate 2.5.3 library.
 Opening team login tests the default localhost address via GET /api/me
 without credentials. An HTTP 401 confirms reachability only. For other
 origins, click 检测连接 explicitly. Login automatically reads projects and

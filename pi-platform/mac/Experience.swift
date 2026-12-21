@@ -1,12 +1,21 @@
 import SwiftUI
 
 struct MarkdownBlock: Identifiable {
-    enum Kind { case text, heading, quote, code, list, table, divider }
+    enum Kind { case embedded, text, heading, quote, code, list, table, divider }
     let id: Int
     let kind: Kind
     let text: String
     var level = 0
     var rows = [[String]]()
+
+    static func embedded(_ line:String) -> String? {
+        guard line.contains("\\n"), line.first == "{" || line.first == "\"",
+              let object = try? JSONSerialization.jsonObject(with:Data(line.utf8),options:.fragmentsAllowed) else { return nil }
+        let fields = object as? [String:Any]
+        guard let text = object as? String ?? fields?["output"] as? String ?? fields?["text"] as? String,
+              text.contains("\n") else { return nil }
+        return text
+    }
 
     static func parse(_ source: String) -> [MarkdownBlock] {
         let lines = source.replacingOccurrences(of:"\r\n",with:"\n").components(separatedBy:.newlines)
@@ -48,13 +57,18 @@ struct MarkdownBlock: Identifiable {
                     code.append(lines[index]); index += 1
                 }
                 add(.code,code.joined(separator:"\n"),rows:[[language.isEmpty ? "代码" : language]])
+            } else if let decoded = embedded(trimmed) {
+                add(.embedded,line,rows:[[decoded]])
             } else if index + 1 < lines.count, trimmed.contains("|"),
                       cells(lines[index+1]).count > 1, cells(line).count == cells(lines[index+1]).count,
                       cells(lines[index+1]).allSatisfy({ $0.range(of:#"^:?-{1,}:?$"#,options:.regularExpression) != nil }) {
                 var rows = [cells(line)]
                 index += 2
                 while index < lines.count && lines[index].contains("|") && !lines[index].isEmpty {
-                    rows.append(cells(lines[index])); index += 1
+                    let row = cells(lines[index])
+                    guard row.count > 1 else { break }
+                    rows.append(row)
+                    index += 1
                 }
                 add(.table,"",rows:rows)
                 continue
@@ -93,27 +107,67 @@ struct MarkdownBlock: Identifiable {
 struct MarkdownReply: View {
     let source: String
 
-    func inline(_ text: String) -> Text {
+    var depth = 0
+
+    static func formatted(_ text: String) -> AttributedString {
         var value = (try? AttributedString(markdown:text,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+        // CommonMark may leave emphasis next to CJK punctuation unparsed.
+        // Only repair remaining pairs in plain runs, preserving literal examples.
+        if text.contains("**") && !text.contains("\\*") {
+            var result = AttributedString()
+            for run in value.runs {
+                let part = value[run.range]
+                if run.inlinePresentationIntent != nil || run.link != nil {
+                    result.append(AttributedString(part))
+                    continue
+                }
+                var rest = String(part.characters)
+                while let pair = rest.range(of:#"(?<!\*)\*\*[^*\n]+\*\*(?!\*)"#,options:.regularExpression) {
+                    result.append(AttributedString(String(rest[..<pair.lowerBound])))
+                    let body = String(rest[pair].dropFirst(2).dropLast(2))
+                    var strong = AttributedString(body)
+                    strong.inlinePresentationIntent = .stronglyEmphasized
+                    result.append(strong)
+                    rest = String(rest[pair.upperBound...])
+                }
+                result.append(AttributedString(rest))
+            }
+            value = result
+        }
         for run in value.runs where run.inlinePresentationIntent?.contains(.code) == true {
             value[run.range].font = .system(.callout,design:.monospaced)
             value[run.range].backgroundColor = ink.opacity(0.09)
             value[run.range].foregroundColor = ink
         }
-        return Text(value)
+        return value
+    }
+
+    func inline(_ text: String) -> Text {
+        Text(Self.formatted(text))
     }
 
     var body: some View {
         VStack(alignment:.leading,spacing:9) {
             ForEach(MarkdownBlock.parse(source)) { block in
                 switch block.kind {
+                case .embedded:
+                    if depth == 0 {
+                        DisclosureGroup("展开 JSON 中的多行正文") {
+                            AnyView(MarkdownReply(source:block.rows[0][0],depth:1)).padding(.vertical,8)
+                        }
+                        DisclosureGroup("查看 JSON 原文") {
+                            Text(verbatim:block.text).font(.system(.caption,design:.monospaced))
+                        }.foregroundColor(muted)
+                    } else { Text(verbatim:block.text) }
                 case .heading:
                     inline(block.text).font(block.level == 1 ? .title2.bold() : block.level == 2 ? .title3.bold() : .headline)
                         .padding(.top,block.id == 0 ? 0 : 9)
                 case .quote:
                     HStack(alignment:.top,spacing:10) {
                         Rectangle().fill(ink.opacity(0.4)).frame(width:3)
-                        inline(block.text).foregroundColor(muted)
+                        if depth < 2 {
+                            AnyView(MarkdownReply(source:block.text,depth:depth+1)).foregroundColor(muted)
+                        } else { inline(block.text).foregroundColor(muted) }
                     }.fixedSize(horizontal:false,vertical:true).padding(10).frame(maxWidth:.infinity,alignment:.leading).background(paper).cornerRadius(7)
                 case .list:
                     HStack(alignment:.top,spacing:9) {
@@ -260,29 +314,49 @@ struct MovableMap: View {
     @State private var initial = CGPoint.zero
     @State private var translation = CGSize.zero
 
-    func location(_ i: Int, _ size: CGSize) -> CGPoint {
-        let key = nodes[i].id
-        let count = (nodes.count + (i.isMultiple(of:2) ? 1 : 0))/2
-        let x = nodes.count == 1 && !profile ? 0.5 : (i.isMultiple(of:2) ? 0.22 : 0.78)
-        let y = (CGFloat(i/2)+0.5)/CGFloat(count)
-        let point = (example ? local[key] : desk.personal.positions?[key]) ?? CGPoint(x:x,y:y)
-        let delta = moving == key ? translation : .zero
-        return CGPoint(x:max(76,min(size.width-76,point.x*size.width+delta.width)),
-                       y:max(27,min(size.height-27,point.y*size.height+delta.height)))
+    @State private var hover: String?
+    @State private var zoom: CGFloat = 1
+    @State private var pan = CGSize.zero
+    @GestureState private var shift = CGSize.zero
+
+    // Distribute terms over concentric orbits. Dense graphs can be zoomed and panned.
+    static func anchor(_ index: Int, count: Int, profile: Bool) -> CGPoint {
+        if count == 1 { return CGPoint(x:profile ? 0.22 : 0.5,y:0.5) }
+        var rings = 1
+        while 4*rings*(rings+1) < count { rings += 1 }
+        var ring = 1
+        while ring < rings && index >= (count*ring*(ring+1))/(rings*(rings+1)) { ring += 1 }
+        let start = count*(ring-1)*ring/(rings*(rings+1))
+        let end = count*ring*(ring+1)/(rings*(rings+1))
+        let step = 2*Double.pi/Double(max(1,end-start))
+        let angle = Double.pi + step*(Double(index-start) + (ring.isMultiple(of:2) ? 0.48 : 0)) + (count > 2 ? 0.23 : 0)
+        let radius = Double(ring)/Double(rings) * (count < 5 ? 1 : 0.92 + 0.08*cos(Double(index)*2.4))
+        return CGPoint(x:0.5+0.39*radius*cos(angle),y:0.47+0.34*radius*sin(angle))
     }
 
-    func drag(_ id: String, origin: CGPoint, size: CGSize) -> some Gesture {
+    func point(_ i:Int, _ size:CGSize) -> CGPoint {
+        let id = nodes[i].id
+        let saved = example ? local[id] : desk.personal.positions?[id]
+        let p = saved ?? Self.anchor(i,count:nodes.count,profile:profile)
+        let delta = moving == id ? translation : .zero
+        return CGPoint(x:((p.x-0.5)*zoom+0.5)*size.width + pan.width + shift.width + delta.width,
+                       y:((p.y-0.5)*zoom+0.5)*size.height + pan.height + shift.height + delta.height)
+    }
+
+    func drag(_ id:String,origin:CGPoint,size:CGSize) -> some Gesture {
         DragGesture(minimumDistance:4,coordinateSpace:.named("map")).onChanged { value in
             if moving == nil { initial = origin }
             moving = id
             translation = value.translation
         }.onEnded { value in
-            let point = CGPoint(x:min(1,max(0,(initial.x+value.translation.width)/size.width)),y:min(1,max(0,(initial.y+value.translation.height)/size.height)))
-            if example { local[id] = point }
+            let x = ((initial.x + value.translation.width-pan.width)/max(1,size.width)-0.5)/zoom+0.5
+            let y = ((initial.y + value.translation.height-pan.height)/max(1,size.height)-0.5)/zoom+0.5
+            let saved = CGPoint(x:min(0.94,max(0.06,x)),y:min(0.88,max(0.09,y)))
+            if example { local[id] = saved }
             else {
                 desk.updatePersonal { data in
                     if data.positions == nil { data.positions = [:] }
-                    data.positions?[id] = point
+                    data.positions?[id] = saved
                 }
             }
             moving = nil
@@ -290,52 +364,122 @@ struct MovableMap: View {
         }
     }
 
+    private var controls: some View {
+        HStack(spacing:12) {
+            Text("\(nodes.count) 个节点").fontWeight(.semibold)
+            Text(profile ? "连线表示同一会话中常一起出现的词条" : "连线表示词条关联").lineLimit(1)
+            Spacer()
+            Button { zoom = max(1,zoom-0.5); if zoom == 1 { pan = .zero } } label: { Image(systemName:"minus.magnifyingglass") }
+                .disabled(zoom == 1)
+            Button("\(Int(zoom*100))%") { zoom = 1; pan = .zero }.help("回到中心")
+            Button { zoom = min(4,zoom+0.5) } label: { Image(systemName:"plus.magnifyingglass") }
+                .disabled(zoom == 4)
+            Button("重置布局") {
+                zoom = 1
+                pan = .zero
+                if example { local = [:] }
+                else { desk.updatePersonal { data in
+                    for node in nodes { data.positions?[node.id] = nil }
+                } }
+            }
+        }.buttonStyle(.plain).foregroundColor(muted).font(.caption)
+    }
+
+    func bubble(_ node:Node,degree:Int,active:Bool,label:Bool) -> some View {
+        let diameter = min(31,13+CGFloat(degree)*2.5)
+        return Circle().fill(node.color.gradient)
+            .frame(width:diameter,height:diameter)
+            .overlay(Circle().stroke(Color.white,lineWidth:1.5))
+            .shadow(color:node.color.opacity(0.26),radius:active ? 9 : 3)
+            .scaleEffect(active ? 1.3 : 1)
+            .frame(width:36,height:36).contentShape(Circle())
+            .overlay(alignment:.top) {
+                if label || active { Text(node.title).font(.system(size:active ? 13 : 11,weight:active ? .bold : .medium))
+                    .lineLimit(1).truncationMode(.middle).foregroundColor(active ? node.color : .primary)
+                    .frame(maxWidth:active ? 188 : 102).fixedSize(horizontal:false,vertical:true)
+                    .padding(.horizontal,3).background(Color.white.opacity(0.84)).cornerRadius(4)
+                    .frame(width:active ? 196 : 110).offset(y:20+diameter/2)
+                    .allowsHitTesting(false)
+                }
+            }
+    }
+
+    func scene(_ size:CGSize) -> some View {
+        let ids = Set(nodes.map(\.id))
+        var neighbors = [String:Set<String>]()
+        for node in nodes {
+            for link in node.links where ids.contains(link) && link != node.id {
+                neighbors[node.id,default:[]].insert(link)
+                neighbors[link,default:[]].insert(node.id)
+            }
+        }
+        let focus = moving ?? hover
+        let points = nodes.indices.map { point($0,size) }
+        var labeled = Set<Int>()
+        var labels = [CGRect]()
+        for i in points.indices {
+            let p = points[i]
+            if p.x < 0 || p.x > size.width || p.y < 0 || p.y > size.height { continue }
+            let frame = CGRect(x:p.x-52,y:p.y+10,width:104,height:18)
+            if !labels.contains(where:{ $0.intersects(frame) }) &&
+                !points.indices.contains(where:{ $0 != i && frame.insetBy(dx:-5,dy:-8).contains(points[$0]) }) {
+                labels.append(frame)
+                labeled.insert(i)
+            }
+        }
+        let lookup = Dictionary(uniqueKeysWithValues:zip(nodes.map(\.id),points))
+        let center = CGPoint(x:size.width/2+pan.width+shift.width,y:size.height/2+pan.height+shift.height)
+        return ZStack {
+            Color.white.contentShape(Rectangle()).gesture(DragGesture().updating($shift) { value,state,_ in
+                if zoom > 1 { state = value.translation }
+            }.onEnded { value in
+                let w = size.width*(zoom-1)/2, h = size.height*(zoom-1)/2
+                pan.width = min(w,max(-w,pan.width+value.translation.width))
+                pan.height = min(h,max(-h,pan.height+value.translation.height))
+            })
+            Canvas { context,_ in
+                func edge(_ a:CGPoint,_ b:CGPoint,_ highlight:Bool) {
+                    var line = Path()
+                    line.move(to:a); line.addLine(to:b)
+                    context.stroke(line,with:.color(highlight ? ink.opacity(0.72) : muted.opacity(focus == nil ? 0.24 : 0.08)),
+                                   lineWidth:highlight ? 1.6 : 0.9)
+                }
+                for (i,node) in nodes.enumerated() {
+                    if profile && neighbors[node.id] == nil { edge(center,points[i],node.id == focus) }
+                    for link in node.links {
+                        if let end = lookup[link] { edge(points[i],end,node.id == focus || link == focus) }
+                    }
+                }
+            }.allowsHitTesting(false)
+            if profile {
+                Text("我").font(.headline).foregroundColor(.white).frame(width:36,height:36)
+                    .background(ink.gradient).clipShape(Circle()).position(center).allowsHitTesting(false)
+            }
+            ForEach(nodes.indices,id:\.self) { i in
+                let node = nodes[i]
+                let active = node.id == focus
+                let adjacent = neighbors[node.id]?.contains(focus ?? "") == true
+                bubble(node,degree:neighbors[node.id]?.count ?? 0,active:active,label:labeled.contains(i))
+                    .opacity(focus == nil || active || adjacent ? 1 : 0.32)
+                    .onHover { on in
+                        if on { hover = node.id } else if hover == node.id { hover = nil }
+                    }
+                    .onTapGesture { select(i) }
+                    .gesture(drag(node.id,origin:points[i],size:size))
+                    .position(points[i]).zIndex(active ? 2 : (adjacent ? 1 : 0))
+                    .help(node.title + " · " + node.caption)
+            }
+        }.coordinateSpace(name:"map").clipped()
+    }
+
     var body: some View {
         VStack(spacing:4) {
-            HStack {
-                Text("拖动词条调整位置，点按查看详情").font(.caption).foregroundColor(muted)
-                Spacer()
-                Button("重置布局") {
-                    if example { local = [:] }
-                    else { desk.updatePersonal { data in
-                        for node in nodes { data.positions?[node.id] = nil }
-                    } }
-                }.buttonStyle(.plain).foregroundColor(ink).font(.caption)
-            }
-            GeometryReader { geo in
-                let size = geo.size
-                let center = CGPoint(x:size.width/2,y:size.height/2)
-                ZStack {
-                    Path { path in
-                        for (i,node) in nodes.enumerated() {
-                            let start = location(i,size)
-                            if profile { path.move(to:center); path.addLine(to:start) }
-                            for id in node.links {
-                                if let j = nodes.firstIndex(where:{ $0.id == id }) {
-                                    path.move(to:start); path.addLine(to:location(j,size))
-                                }
-                            }
-                        }
-                    }.stroke(ink.opacity(0.27),style:StrokeStyle(lineWidth:1.6,dash:[4,3]))
-                    if profile {
-                        Text("我").font(.title3.bold()).foregroundColor(.white).frame(width:50,height:50)
-                            .background(ink).clipShape(Circle()).position(center)
-                    }
-                    ForEach(nodes.indices,id:\.self) { i in
-                        let node = nodes[i]
-                        let point = location(i,size)
-                        VStack(spacing:3) {
-                            Text(node.title).font(.headline).lineLimit(1)
-                            Text(node.caption).font(.caption).foregroundColor(muted).lineLimit(1)
-                        }.foregroundColor(node.color).frame(width:146,height:48).background(Color.white)
-                            .cornerRadius(10).overlay(RoundedRectangle(cornerRadius:10).stroke(node.color.opacity(0.35)))
-                            .contentShape(Rectangle()).onTapGesture { select(i) }
-                            .gesture(drag(node.id,origin:point,size:size)).position(point)
-                            .zIndex(moving == node.id ? 1 : 0).help(node.title)
-                    }
-                }.coordinateSpace(name:"map")
-            }.frame(height:CGFloat(max(3,(nodes.count+1)/2))*59)
-        }.padding(12).background(paper).cornerRadius(12)
+            controls
+            GeometryReader { geo in scene(geo.size) }
+                .frame(height:profile ? (nodes.count > 8 ? 334 : 244) : 181)
+            Text(nodes.first(where:{ $0.id == hover }).map { $0.title+" · "+$0.caption } ?? "拖动小球调整位置，点击查看详情，放大后拖动空白处平移")
+                .font(.caption).foregroundColor(muted).lineLimit(1)
+        }.padding(10).background(Color.white).overlay(RoundedRectangle(cornerRadius:12).stroke(muted.opacity(0.17)))
     }
 }
 
@@ -343,33 +487,47 @@ struct ProfileGraph: View {
     @ObservedObject var desk: Desk
     let traits: [Trait]
     @Binding var selection: UUID?
-    @State private var page = 0
 
-    var body: some View {
+    static func graph(_ traits:[Trait]) -> [MovableMap.Node] {
         let groups = Dictionary(grouping:traits,by:\.topicKey)
         let keys = groups.keys.sorted { a,b in
             groups[a]!.count == groups[b]!.count ? a < b : groups[a]!.count > groups[b]!.count
         }
-        let last = max(0,(keys.count-1)/6)
-        let visible = Array(keys.dropFirst(min(page,last)*6).prefix(6))
-        let nodes = visible.map { key -> MovableMap.Node in
+        var counts = [String:[String:Int]]()
+        let sources = Dictionary(grouping:traits.filter { $0.source != nil },by:\.source)
+        for list in sources.values {
+            let topics = Set(list.map(\.topicKey))
+            for a in topics {
+                for b in topics where b != a { counts[a,default:[:]][b,default:0] += 1 }
+            }
+        }
+        var links = [String:Set<String>]()
+        for key in keys {
+            let ranked = (counts[key] ?? [:]).sorted { a,b in a.value == b.value ? a.key < b.key : a.value > b.value }
+            for (other,_) in ranked.prefix(2) {
+                links[min(key,other),default:[]].insert(max(key,other))
+            }
+        }
+        return keys.map { key in
             let group = groups[key]!
             let first = group[0]
-            return .init(id:"profile/" + key,title:first.value,caption:first.field + " · \(group.count) 条",
-                         links:[],color:first.confirmed ? .teal : ink)
-        }
-        if !nodes.isEmpty {
-            if last > 0 {
-                HStack {
-                    Text("词条图谱").font(.headline)
-                    Spacer()
-                    Button("上一页") { page = min(page,last)-1 }.disabled(page == 0)
-                    Text("\(min(page,last)+1) / \(last+1)")
-                    Button("下一页") { page += 1 }.disabled(page >= last)
-                }
+            let color:Color
+            switch first.field {
+            case "参与项目": color = .purple
+            case "任务类型": color = .teal
+            case "待办线索": color = .orange
+            default: color = first.confirmed ? .pink : ink
             }
-            MovableMap(desk:desk,nodes:nodes,profile:true,example:false) { index in
-                selection = groups[visible[index]]?.first?.id
+            return .init(id:"profile/"+key,title:first.value,caption:first.field+" · \(group.count) 条",
+                         links:(links[key] ?? []).sorted().map { "profile/"+$0 },color:color)
+        }
+    }
+
+    var body: some View {
+        let nodes = Self.graph(traits)
+        if !nodes.isEmpty {
+            MovableMap(desk:desk,nodes:nodes,profile:true,example:false) { i in
+                selection = traits.first { "profile/"+$0.topicKey == nodes[i].id }?.id
             }
         }
     }
