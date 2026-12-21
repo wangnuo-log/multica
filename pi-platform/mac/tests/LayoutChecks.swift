@@ -200,6 +200,8 @@ func runChecks(_ desk: Desk, in view: NSView) {
             try await clickPoint(206,80)
             guard hits == 2 else { throw Problem("Label click missed") }
             panel.orderOut(nil)
+            let sourceID = desk.chat.current!.id
+            desk.chat.selected = nil
             @MainActor func inspectSheet<V:View>(_ page:V,_ x:Double,_ y:Double,_ name:String) async throws {
                 let container = NSHostingView(rootView:page.frame(width:600,height:320).background(Color.white))
                 panel.contentView = container
@@ -210,12 +212,27 @@ func runChecks(_ desk: Desk, in view: NSView) {
                       let rep = content.bitmapImageRepForCachingDisplay(in:content.bounds) else { throw Problem("Missing node sheet: " + name) }
                 content.cacheDisplay(in:content.bounds,to:rep)
                 try rep.representation(using:.png,properties:[:])?.write(to:site.appendingPathComponent(name+".png"))
-                panel.endSheet(sheet)
+                if let windowShot = CGWindowListCreateImage(.null,.optionIncludingWindow,CGWindowID(sheet.windowNumber),.boundsIgnoreFraming) {
+                    try NSBitmapImageRep(cgImage:windowShot).representation(using:.png,properties:[:])?.write(to:site.appendingPathComponent("sheet-"+name+".png"))
+                }
+                if name == "profile-node" {
+                    for type in [NSEvent.EventType.leftMouseDown,.leftMouseUp] {
+                        let event = NSEvent.mouseEvent(with:type,location:NSPoint(x:55,y:204),modifierFlags:[],
+                            timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:sheet.windowNumber,context:nil,
+                            eventNumber:0,clickCount:1,pressure:1)!
+                        NSApp.postEvent(event,atStart:false)
+                    }
+                    try await Task.sleep(nanoseconds:650_000_000)
+                    guard panel.sheets.isEmpty && desk.pane == .chat && desk.chat.selected == sourceID else {
+                        throw Problem("Open source conversation failed")
+                    }
+                    report += "Source conversation link opened the expected chat.\n"
+                } else { panel.endSheet(sheet) }
                 try await Task.sleep(nanoseconds:450_000_000)
                 panel.orderOut(nil)
                 report += name + " sheet opened by mouse.\n"
             }
-            let evidence = Trait(field:"任务类型",value:"文献整理",evidence:"模拟资料 · 有两轮问题涉及文献",confirmed:false,source:desk.chat.current?.id)
+            let evidence = Trait(field:"任务类型",value:"文献整理",evidence:"模拟资料 · 有两轮问题涉及文献",confirmed:false,source:sourceID)
             try await inspectSheet(ProfileGraph(desk:desk,traits:[evidence]),139,160,"profile-node")
             try await inspectSheet(ProfileGraph(desk:desk,traits:[evidence]),300,160,"profile-center")
             try await inspectSheet(KnowledgeMap(desk:blankLibrary,rows:[]),80,179,"knowledge-node")
