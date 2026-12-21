@@ -314,6 +314,7 @@ struct MovableMap: View {
     @State private var initial = CGPoint.zero
     @State private var translation = CGSize.zero
 
+    @State private var overview = false
     @State private var hover: String?
     @State private var zoom: CGFloat = 1
     @State private var pan = CGSize.zero
@@ -385,7 +386,7 @@ struct MovableMap: View {
         }.buttonStyle(.plain).foregroundColor(muted).font(.caption)
     }
 
-    func bubble(_ node:Node,degree:Int,active:Bool,label:Bool) -> some View {
+    func bubble(_ node:Node,degree:Int,active:Bool) -> some View {
         let diameter = min(31,13+CGFloat(degree)*2.5)
         return Circle().fill(node.color.gradient)
             .frame(width:diameter,height:diameter)
@@ -393,15 +394,14 @@ struct MovableMap: View {
             .shadow(color:node.color.opacity(0.26),radius:active ? 9 : 3)
             .scaleEffect(active ? 1.3 : 1)
             .frame(width:36,height:36).contentShape(Circle())
-            .overlay(alignment:.top) {
-                if label || active { Text(node.title).font(.system(size:active ? 13 : 11,weight:active ? .bold : .medium))
-                    .lineLimit(1).truncationMode(.middle).foregroundColor(active ? node.color : .primary)
-                    .frame(maxWidth:active ? 188 : 102).fixedSize(horizontal:false,vertical:true)
-                    .padding(.horizontal,3).background(Color.white.opacity(0.84)).cornerRadius(4)
-                    .frame(width:active ? 196 : 110).offset(y:20+diameter/2)
-                    .allowsHitTesting(false)
-                }
-            }
+    }
+
+    func title(_ node:Node, active:Bool) -> some View {
+        Text(node.title).font(.system(size:active ? 13 : 11,weight:active ? .bold : .medium))
+            .lineLimit(1).truncationMode(.middle).foregroundColor(active ? node.color : .primary)
+            .frame(maxWidth:active ? 188 : 102).fixedSize(horizontal:false,vertical:true)
+            .padding(.horizontal,3).background(Color.white.opacity(0.84)).cornerRadius(4)
+            .frame(width:active ? 196 : 110,height:21).contentShape(Rectangle())
     }
 
     func scene(_ size:CGSize) -> some View {
@@ -453,23 +453,39 @@ struct MovableMap: View {
             }.allowsHitTesting(false)
             if profile {
                 Text("我").font(.headline).foregroundColor(.white).frame(width:36,height:36)
-                    .background(ink.gradient).clipShape(Circle()).position(center).allowsHitTesting(false)
+                    .background(ink.gradient).clipShape(Circle()).contentShape(Circle())
+                    .onTapGesture { overview = true }.help("查看画像概括").position(center).zIndex(3)
             }
             ForEach(nodes.indices,id:\.self) { i in
                 let node = nodes[i]
                 let active = node.id == focus
                 let adjacent = neighbors[node.id]?.contains(focus ?? "") == true
-                bubble(node,degree:neighbors[node.id]?.count ?? 0,active:active,label:labeled.contains(i))
+                let degree = neighbors[node.id]?.count ?? 0
+                if labeled.contains(i) || active {
+                    title(node,active:active)
+                        .opacity(focus == nil || active || adjacent ? 1 : 0.4)
+                        .onTapGesture { select(i) }
+                        .position(x:points[i].x,y:points[i].y+11+min(31,13+CGFloat(degree)*2.5)/2)
+                        .zIndex(active ? 2 : 1)
+                }
+                bubble(node,degree:degree,active:active)
                     .opacity(focus == nil || active || adjacent ? 1 : 0.32)
                     .onHover { on in
                         if on { hover = node.id } else if hover == node.id { hover = nil }
                     }
-                    .onTapGesture { select(i) }
-                    .gesture(drag(node.id,origin:points[i],size:size))
-                    .position(points[i]).zIndex(active ? 2 : (adjacent ? 1 : 0))
+                    .gesture(drag(node.id,origin:points[i],size:size).exclusively(before:TapGesture().onEnded { select(i) }))
+                    .position(points[i]).zIndex(active ? 6 : (adjacent ? 5 : 4))
                     .help(node.title + " · " + node.caption)
             }
         }.coordinateSpace(name:"map").clipped()
+        .sheet(isPresented:$overview) {
+            VStack(alignment:.leading,spacing:16) {
+                Text("画像概括").font(.title2.bold())
+                ScrollView { Text(desk.personal.summary).lineSpacing(5).textSelection(.enabled) }
+                    .frame(maxHeight:180)
+                HStack { Spacer(); Button("关闭") { overview = false }.keyboardShortcut(.cancelAction) }
+            }.padding(24).frame(width:470)
+        }
     }
 
     var body: some View {
@@ -477,7 +493,7 @@ struct MovableMap: View {
             controls
             GeometryReader { geo in scene(geo.size) }
                 .frame(height:profile ? (nodes.count > 8 ? 334 : 244) : 181)
-            Text(nodes.first(where:{ $0.id == hover }).map { $0.title+" · "+$0.caption } ?? "拖动小球调整位置，点击查看详情，放大后拖动空白处平移")
+            Text(nodes.first(where:{ $0.id == hover }).map { $0.title+" · "+$0.caption } ?? "点击小球或名称查看详情，拖动小球调整位置")
                 .font(.caption).foregroundColor(muted).lineLimit(1)
         }.padding(10).background(Color.white).overlay(RoundedRectangle(cornerRadius:12).stroke(muted.opacity(0.17)))
     }
@@ -486,7 +502,7 @@ struct MovableMap: View {
 struct ProfileGraph: View {
     @ObservedObject var desk: Desk
     let traits: [Trait]
-    @Binding var selection: UUID?
+    @State private var detail: MovableMap.Node?
 
     static func graph(_ traits:[Trait]) -> [MovableMap.Node] {
         let groups = Dictionary(grouping:traits,by:\.topicKey)
@@ -527,8 +543,52 @@ struct ProfileGraph: View {
         let nodes = Self.graph(traits)
         if !nodes.isEmpty {
             MovableMap(desk:desk,nodes:nodes,profile:true,example:false) { i in
-                selection = traits.first { "profile/"+$0.topicKey == nodes[i].id }?.id
+                detail = nodes[i]
+            }
+            .sheet(item:$detail) { node in
+                TopicDetail(desk:desk,node:node,traits:traits.filter { "profile/"+$0.topicKey == node.id })
             }
         }
+    }
+}
+
+struct TopicDetail: View {
+    @ObservedObject var desk: Desk
+    let node: MovableMap.Node
+    let traits: [Trait]
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:14) {
+            HStack {
+                Circle().fill(node.color).frame(width:12,height:12)
+                Text(node.caption).foregroundColor(muted)
+                Spacer()
+                Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            ScrollView {
+                LazyVStack(alignment:.leading,spacing:12) {
+                    Text(node.title).font(.title2.bold()).textSelection(.enabled)
+                    Text("来源与依据").font(.headline)
+                    ForEach(traits) { trait in
+                        VStack(alignment:.leading,spacing:8) {
+                            Text(trait.evidence).lineSpacing(3).textSelection(.enabled)
+                            Text(trait.date.formatted()).font(.caption).foregroundColor(muted)
+                            if let source = trait.source {
+                                if let chat = desk.chat.chats.first(where:{ $0.id == source }) {
+                                    Button {
+                                        dismiss()
+                                        desk.chat.selected = source
+                                        desk.switchTo(.chat)
+                                    } label: {
+                                        Label("打开会话 · " + chat.title,systemImage:"arrow.up.right.square").lineLimit(2)
+                                    }.disabled(desk.chat.running)
+                                } else { Text("来源会话在当前资料库中不可用").foregroundColor(muted) }
+                            }
+                        }.padding(14).frame(maxWidth:.infinity,alignment:.leading).background(paper).cornerRadius(10)
+                    }
+                }.frame(maxWidth:.infinity,alignment:.leading)
+            }
+        }.padding(22).frame(width:510,height:390)
     }
 }

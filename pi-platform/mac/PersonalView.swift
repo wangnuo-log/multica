@@ -8,7 +8,6 @@ struct PersonalView: View {
     @State private var removing: Trait?
     @State private var filter = 0
     @State private var graph = true
-    @State private var selectedTrait: UUID?
     var profile: Bool { desk.pane == .profile }
 
     var visibleRules: [Routine] {
@@ -16,8 +15,7 @@ struct PersonalView: View {
     }
     var visibleTraits: [Trait] {
         desk.personal.traits.filter { trait in
-            (filter == 0 || trait.confirmed == (filter == 1)) &&
-            (!graph || selectedTrait == nil || trait.topicKey == desk.personal.traits.first { $0.id == selectedTrait }?.topicKey)
+            filter == 0 || trait.confirmed == (filter == 1)
         }
     }
 
@@ -53,8 +51,7 @@ struct PersonalView: View {
                 Text(profile ? "手动偏好" : "已启用").tag(1)
                 Text(profile ? "自动积累" : "已暂停").tag(2)
             }.labelsHidden().pickerStyle(.segmented).frame(width:300)
-                .onChange(of:desk.pane) { _ in filter = 0; selectedTrait = nil }
-                .onChange(of:filter) { _ in selectedTrait = nil }
+                .onChange(of:desk.pane) { _ in filter = 0 }
             Spacer()
             if profile {
                 Picker("视图",selection:$graph) {
@@ -74,10 +71,7 @@ struct PersonalView: View {
                                 .font(.caption).foregroundColor(muted)
                         }.padding(16).frame(maxWidth:.infinity,alignment:.leading).background(ink.opacity(0.06)).cornerRadius(12)
                         if graph, !desk.personal.traits.isEmpty {
-                            ProfileGraph(desk:desk,traits:desk.personal.traits.filter { filter == 0 || $0.confirmed == (filter == 1) },selection:$selectedTrait)
-                            if selectedTrait != nil {
-                                Button("显示全部词条") { selectedTrait = nil }
-                            }
+                            ProfileGraph(desk:desk,traits:desk.personal.traits.filter { filter == 0 || $0.confirmed == (filter == 1) })
                         }
                         if !desk.personal.traits.isEmpty && visibleTraits.isEmpty { Text("这个分类还没有画像记录。").foregroundColor(muted) }
                         ForEach(visibleTraits) { trait in
@@ -128,7 +122,6 @@ struct PersonalView: View {
                         $0.hidden.insert(trait.source == nil ? trait.field : trait.topicKey)
                         $0.traits.removeAll { !$0.confirmed && $0.topicKey == trait.topicKey }
                     }
-                    selectedTrait = nil
                 }
             },secondaryButton:.cancel(Text("取消")))
         }

@@ -168,7 +168,8 @@ func runChecks(_ desk: Desk, in view: NSView) {
                 MarkdownReply(source:"### 建议顺序\n- [x] 先读综述，建立术语表\n- [ ] 对照原始研究，标记研究设计\n> 结论请回到原文核实。")
             }.padding(22).frame(width:610),"imported-markdown")
             let demoNodes = [MovableMap.Node(id:"profile/demo",title:"文献整理",caption:"任务类型",links:[],color:ink)]
-            let map = MovableMap(desk:desk,nodes:demoNodes,profile:true,example:false) { _ in }
+            var hits = 0
+            let map = MovableMap(desk:desk,nodes:demoNodes,profile:true,example:false) { _ in hits += 1 }
             let host = NSHostingView(rootView:map.frame(width:600,height:300).background(Color.white))
             panel.contentView = host
             panel.makeKeyAndOrderFront(nil)
@@ -184,7 +185,40 @@ func runChecks(_ desk: Desk, in view: NSView) {
             guard let saved = reopened.personal.positions?["profile/demo"], saved.x > 0.3 && saved.y > 0.6 else {
                 throw Problem("Dragging or restoring a profile term failed")
             }
+            @MainActor func clickPoint(_ x:Double,_ y:Double) async throws {
+                for type in [NSEvent.EventType.leftMouseDown,.leftMouseUp] {
+                    let event = NSEvent.mouseEvent(with:type,location:NSPoint(x:x,y:y),modifierFlags:[],
+                        timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:panel.windowNumber,context:nil,
+                        eventNumber:0,clickCount:1,pressure:1)!
+                    NSApp.postEvent(event,atStart:false)
+                }
+                try await Task.sleep(nanoseconds:600_000_000)
+            }
+            guard hits == 0 else { throw Problem("Drag fired a click") }
+            try await clickPoint(206,101)
+            guard hits == 1 else { throw Problem("Click after drag missed") }
+            try await clickPoint(206,80)
+            guard hits == 2 else { throw Problem("Label click missed") }
             panel.orderOut(nil)
+            @MainActor func inspectSheet<V:View>(_ page:V,_ x:Double,_ y:Double,_ name:String) async throws {
+                let container = NSHostingView(rootView:page.frame(width:600,height:320).background(Color.white))
+                panel.contentView = container
+                panel.makeKeyAndOrderFront(nil)
+                try await Task.sleep(nanoseconds:350_000_000)
+                try await clickPoint(x,y)
+                guard let sheet = panel.sheets.first, let content = sheet.contentView,
+                      let rep = content.bitmapImageRepForCachingDisplay(in:content.bounds) else { throw Problem("Missing node sheet: " + name) }
+                content.cacheDisplay(in:content.bounds,to:rep)
+                try rep.representation(using:.png,properties:[:])?.write(to:site.appendingPathComponent(name+".png"))
+                panel.endSheet(sheet)
+                try await Task.sleep(nanoseconds:450_000_000)
+                panel.orderOut(nil)
+                report += name + " sheet opened by mouse.\n"
+            }
+            let evidence = Trait(field:"任务类型",value:"文献整理",evidence:"模拟资料 · 有两轮问题涉及文献",confirmed:false,source:desk.chat.current?.id)
+            try await inspectSheet(ProfileGraph(desk:desk,traits:[evidence]),139,160,"profile-node")
+            try await inspectSheet(ProfileGraph(desk:desk,traits:[evidence]),300,160,"profile-center")
+            try await inspectSheet(KnowledgeMap(desk:blankLibrary,rows:[]),80,179,"knowledge-node")
             report += "Native mouse drag and persisted position passed.\n"
             try await capturePanel(ModelPanel(chat:desk.chat),"model-context")
             try await capturePanel(TeamConnectionSettings(desk:desk),"team-settings")

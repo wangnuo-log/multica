@@ -307,6 +307,7 @@ struct KnowledgeMap: View {
     @ObservedObject var desk: Desk
     let rows: [Record]
     @State private var selected = 0
+    @State private var exampleDetail: Record?
     static let samples: [Record] = {
         var a = Record(.knowledge,"文献综述")
         var b = Record(.knowledge,"检索策略")
@@ -345,7 +346,19 @@ struct KnowledgeMap: View {
             Text("示例 · 文献综述知识库（仅预览，不写入个人资料）").font(.headline)
         }
         MovableMap(desk:desk,nodes:nodes,profile:false,example:example) { i in
-            if example { selected = i } else { desk.open(items[i]) }
+            if example { selected = i; exampleDetail = items[i] } else { desk.open(items[i]) }
+        }
+        .sheet(item:$exampleDetail) { row in
+            VStack(alignment:.leading,spacing:14) {
+                Text("知识图谱示例 · " + row.state).foregroundColor(muted)
+                Text(row.title).font(.title2.bold())
+                Text(row.note).lineSpacing(4).textSelection(.enabled)
+                Divider()
+                Text("关联节点").font(.headline)
+                Text(Self.samples.filter { row.links.contains($0.id) || $0.links.contains(row.id) }
+                    .map(\.title).joined(separator:"、"))
+                HStack { Spacer(); Button("关闭") { exampleDetail = nil }.keyboardShortcut(.cancelAction) }
+            }.padding(24).frame(width:450)
         }
         if example {
             Text(items[selected].title + "  ·  " + items[selected].note).lineSpacing(4)
