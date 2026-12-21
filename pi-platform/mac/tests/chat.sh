@@ -33,10 +33,10 @@ esac
 if [[ $0 == */codex ]]; then
   echo "{\"type\":\"thread.started\",\"thread_id\":\"$id\"}"
   echo "{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"answer $question\"}}"
-  echo '{"type":"turn.completed"}'
+  echo '{"type":"turn.completed","usage":{"input_tokens":120,"output_tokens":45}}'
 else
   echo "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"$id\"}"
-  echo "{\"type\":\"result\",\"subtype\":\"success\",\"session_id\":\"$id\",\"is_error\":false,\"result\":\"answer $question\"}"
+  echo "{\"type\":\"result\",\"subtype\":\"success\",\"session_id\":\"$id\",\"is_error\":false,\"result\":\"answer $question\",\"usage\":{\"input_tokens\":120,\"output_tokens\":45}}"
 fi
 FAKE
 chmod +x "$out/bin/codex"

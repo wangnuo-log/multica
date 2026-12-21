@@ -18,6 +18,16 @@ struct Routine: Codable, Identifiable {
     var details = ""
     var name: String { title.isEmpty ? action.rawValue : title }
 
+    func nextScheduled(after now: Date, attemptedToday: Bool) -> Date? {
+        guard enabled, frequency != .manual else { return nil }
+        if !attemptedToday && due(now) { return now }
+        let cal = Calendar.current
+        var parts = cal.dateComponents([.hour,.minute],from:time)
+        if frequency == .weekly { parts.weekday = weekday }
+        let start = attemptedToday ? (cal.date(byAdding:.day,value:1,to:cal.startOfDay(for:now)) ?? now).addingTimeInterval(-1) : now
+        return cal.nextDate(after:start,matching:parts,matchingPolicy:.nextTime)
+    }
+
     func due(_ now: Date) -> Bool {
         let cal = Calendar.current
         guard enabled, frequency != .manual,

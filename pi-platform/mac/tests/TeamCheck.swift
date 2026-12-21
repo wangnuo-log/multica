@@ -31,6 +31,12 @@ import Foundation
             try await desk.sync(first)
             guard let initial = desk.online, let project = initial.projects.first else { throw Problem("Missing project") }
             guard !initial.issues.contains(where: { $0.title == personal.title }) else { throw Problem("Private leak") }
+            desk.search = "preserve"
+            desk.project = project.id
+            try await desk.sync(first,refreshing:true)
+            precondition(desk.search == "preserve" && desk.project == project.id)
+            precondition(desk.teamEmail == credentials["email"]!)
+            print("PASS refresh retains current space filters and account label")
             print("PASS download",initial.projects.count,initial.issues.count)
             let title = "Shared QA " + UUID().uuidString
             try await desk.send(title,note:"Approved text",project:project.id,source:personal)
@@ -79,7 +85,7 @@ import Foundation
             print("PASS invite, switch, stale project, read-only rejection")
             try desk.keepCopy()
             desk.signOut()
-            guard desk.api == nil, desk.online == nil, desk.pane == .personal else { throw Problem("Sign out") }
+            guard desk.api == nil, desk.teamEmail.isEmpty, desk.online == nil, desk.pane == .personal else { throw Problem("Sign out") }
             print("PASS comment, save copy, sign out")
         } catch {
             print("FAIL",error)

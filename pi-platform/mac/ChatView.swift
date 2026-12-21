@@ -16,6 +16,7 @@ struct ChatView: View {
     @State private var preview = ""
     @State private var showingFile = false
     @State private var sharing = false
+    @State private var modelPanel = false
 
     @State private var collapsed = Set<String>()
     @State private var showHistory = true
@@ -195,7 +196,7 @@ struct ChatView: View {
                                 if let paths = turn.references, !paths.isEmpty {
                                     Text(paths.joined(separator:" · ")).font(.caption).foregroundColor(muted)
                                 }
-                                if !turn.answer.isEmpty { Text(turn.answer).lineSpacing(5).fixedSize(horizontal:false,vertical:true) }
+                                if !turn.answer.isEmpty { MarkdownReply(source:turn.answer) }
                                 if turn.state == "已完成", let id = item.projectID, desk.projects.contains(where:{ $0.id == id }) {
                                     HStack(spacing:18) {
                                         Button("保存为项目成果") { kind = .results; collecting = turn }
@@ -232,6 +233,7 @@ struct ChatView: View {
                 .overlay(RoundedRectangle(cornerRadius:16).stroke(muted.opacity(0.24)))
                 .shadow(color:Color.black.opacity(0.05),radius:7,y:3)
         }
+        .sheet(isPresented:$modelPanel) { ModelPanel(chat:chat) }
         .sheet(isPresented:$sharing) { PublishSelection(desk:desk,item:item) }
         .sheet(isPresented:$showingFile) {
             VStack {
@@ -284,8 +286,12 @@ struct ChatView: View {
                     ForEach(chat.models(item.engine),id:\.self) { id in
                         Button(id) { chat.configure(title:item.alias ?? "",model:id) }
                     }
+                    Button("选择模型与查看用量…") { modelPanel = true }
                     Button("指定模型 ID…") { configure(item) }
                 }.menuStyle(.borderlessButton).frame(width:132)
+                Button { modelPanel = true } label: {
+                    Image(systemName:"chart.pie").foregroundColor(ink)
+                }.buttonStyle(.plain).help("模型、额度与上下文").accessibilityLabel("模型、额度与上下文")
                 Button {
                     let panel = NSOpenPanel()
                     panel.directoryURL = item.folder

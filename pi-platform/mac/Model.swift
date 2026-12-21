@@ -9,6 +9,7 @@ final class Desk: ObservableObject {
     let library: Library
     let chat: LocalChat
     private let addressFile: URL
+    @Published var teamEmail = ""
     @Published var server: String
     @Published var rows: [Record]
     @Published var pane = Pane.personal
@@ -105,20 +106,24 @@ final class Desk: ObservableObject {
         try client.origin.absoluteString.write(to:addressFile,atomically:true,encoding:.utf8)
         server = client.origin.absoluteString
         api = client
+        teamEmail = email
         spaces = result
         online = nil
     }
 
-    func sync(_ space: Workspace) async throws {
+    func sync(_ space: Workspace, refreshing: Bool = false) async throws {
         guard let api = api else { throw Problem("请先登录团队。") }
         guard spaces.contains(where:{ $0.id == space.id }) else { throw Problem("无权访问该团队空间。") }
-        online = nil
-        detail = nil
-        search = ""
+        let sameSpace = online?.space.id == space.id
+        if !refreshing || !sameSpace {
+            online = nil
+            detail = nil
+            search = ""
+        }
         let result = try await api.download(space)
         guard self.api === api else { throw Problem("登录状态已变化。") }
         online = result
-        project = ""
+        if !refreshing || !sameSpace { project = "" }
         notice = "已获取团队项目和最近任务"
     }
 
@@ -152,6 +157,7 @@ final class Desk: ObservableObject {
     }
 
     func signOut() {
+        teamEmail = ""
         api = nil
         online = nil
         spaces = []

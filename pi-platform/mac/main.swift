@@ -6,9 +6,12 @@ let fm = FileManager.default
 let qa = CommandLine.arguments.contains("--self-test")
 #if LAYOUT_TEST
 let site = URL(fileURLWithPath:ProcessInfo.processInfo.environment["PI_LAYOUT_OUTPUT"]!)
+#elseif CLIENT_TRIAL
+let site = fm.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
+    .appendingPathComponent("Multica PI 2.4.2 Connected Trial")
 #elseif PREVIEW
 let site = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-    .appendingPathComponent("Multica PI 2.4.1 Preview")
+    .appendingPathComponent("Multica PI 2.4.2 Preview")
 #else
 let site = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
     .appendingPathComponent(qa ? "Multica PI 2.3 QA" : "Multica PI")
@@ -61,8 +64,10 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
         window.minSize = NSSize(width: 760, height: 500)
         window.center()
         window.isReleasedWhenClosed = false
-        #if PREVIEW
-        home.title = "Multica PI 2.4.1 · 离线模拟试用"
+        #if CLIENT_TRIAL
+        home.title = "Multica PI 2.4.2 · 连接试用版"
+        #elseif PREVIEW
+        home.title = "Multica PI 2.4.2 · 离线模拟试用"
         #else
         home.title = "Multica PI"
         #endif
@@ -178,6 +183,8 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
     @objc func choose() {
         #if PREVIEW || LAYOUT_TEST
         alert("离线试用","此版本不连接外部服务。")
+        #elseif CLIENT_TRIAL
+        start(false)
         #else
         guard !busy, !qa else { return }
         let exists = fm.fileExists(atPath: workspace.path)

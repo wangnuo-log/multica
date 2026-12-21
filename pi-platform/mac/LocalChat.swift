@@ -42,6 +42,7 @@ struct AnalysisChat: Codable, Identifiable {
         var model: String?
         var answer = ""
         var state = "分析中"
+        var usage: TokenUsage?
     }
 
     var id = UUID()
@@ -57,7 +58,12 @@ struct AnalysisChat: Codable, Identifiable {
     var title: String { alias ?? String((turns.first?.question ?? folder.lastPathComponent).prefix(42)) }
 }
 
+struct TokenUsage: Codable {
+    let input, output: Int
+}
+
 struct ChatEvents {
+    var usage: TokenUsage?
     var session: String?
     var answer = ""
     var activity = "等待模型响应"
@@ -79,7 +85,14 @@ struct ChatEvents {
                item["type"] as? String == "agent_message", let text = item["text"] as? String {
                 answer += (answer.isEmpty ? "" : "\n\n") + text
             }
-            if type == "turn.completed" { completed = true }
+            if type == "turn.completed" {
+                completed = true
+                if let data = event["usage"] as? [String:Any],
+                   let input = data["input_tokens"] as? Int, let output = data["output_tokens"] as? Int,
+                   input >= 0, output >= 0 {
+                    usage = TokenUsage(input:input,output:output)
+                }
+            }
             if type == "turn.failed" { failed = true }
         case .claude:
             identifier = event["session_id"] as? String
@@ -89,7 +102,14 @@ struct ChatEvents {
             }
             if type == "result" {
                 completed = event["is_error"] as? Bool == false && event["subtype"] as? String == "success"
-                if completed { answer = event["result"] as? String ?? "" }
+                if completed {
+                    answer = event["result"] as? String ?? ""
+                    if let data = event["usage"] as? [String:Any],
+                       let input = data["input_tokens"] as? Int, let output = data["output_tokens"] as? Int,
+                       input >= 0, output >= 0 {
+                        usage = TokenUsage(input:input,output:output)
+                    }
+                }
                 else { failed = true }
             }
         }
@@ -291,7 +311,7 @@ final class LocalChat: ObservableObject {
         }
         #if PREVIEW || LAYOUT_TEST
         var turn = AnalysisChat.Turn(question:question,references:paths,model:chat.model)
-        turn.answer = "【离线模拟】已收到 \(contents.count) 个附件，共 \(contents.joined().utf8.count) 字节。\n- [ ] 核对文献清单\n- [ ] 准备组会讨论"
+        turn.answer = "## 组会准备建议\n\n**离线模拟回复** · 已收到 \(contents.count) 个附件，共 \(contents.joined().utf8.count) 字节。\n\n### 下一步\n- [ ] 核对文献清单\n- [ ] 准备组会讨论\n\n> 优先核对原始文献，保留来源。\n\n| 阶段 | 产出 |\n| --- | --- |\n| 文献整理 | 证据清单 |\n| 讨论准备 | 组会提纲 |\n\n```text\n文献 → 证据 → 讨论\n```"
         turn.state = "已完成"
         chat.turns.append(turn)
         do { try save(chat); draft = ""; selectFiles([]) }
@@ -352,6 +372,7 @@ final class LocalChat: ObservableObject {
             while task.isRunning { try await Task.sleep(nanoseconds:20_000_000) }
             guard !stopping, task.terminationStatus == 0, events.completed, !events.failed,
                   events.session != nil, !events.answer.isEmpty else { throw Problem("未完成") }
+            chat.turns[index].usage = events.usage
             chat.turns[index].state = "已完成"
         } catch {
             if task.isRunning { task.terminate() }

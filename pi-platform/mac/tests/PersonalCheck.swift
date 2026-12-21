@@ -7,6 +7,15 @@ import Foundation
         let cal = Calendar.current
         let now = cal.startOfDay(for:Date()).addingTimeInterval(43200)
         var rule = Routine(action:.review,time:now)
+        precondition(rule.nextScheduled(after:now,attemptedToday:false) == now)
+        let tomorrow = rule.nextScheduled(after:now.addingTimeInterval(-3600),attemptedToday:true)!
+        precondition(cal.isDate(tomorrow,inSameDayAs:cal.date(byAdding:.day,value:1,to:now)!))
+        var paused = rule
+        paused.enabled = false
+        precondition(paused.nextScheduled(after:now,attemptedToday:false) == nil)
+        paused.enabled = true
+        paused.frequency = .manual
+        precondition(paused.nextScheduled(after:now,attemptedToday:false) == nil)
         desk.updatePersonal { $0.rules = [rule] }
         desk.tick(now.addingTimeInterval(-60))
         precondition(desk.rows.isEmpty)

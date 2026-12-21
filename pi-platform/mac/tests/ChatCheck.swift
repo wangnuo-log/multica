@@ -2,6 +2,16 @@ import Foundation
 
 @main struct ChatCheck {
     @MainActor static func main() async throws {
+        var events = ChatEvents()
+        events.read(#"{"type":"turn.completed","usage":{"input_tokens":120,"output_tokens":45}}"#,engine:.codex)
+        precondition(events.usage?.input == 120 && events.usage?.output == 45)
+        var claude = ChatEvents()
+        claude.read(#"{"type":"result","is_error":false,"subtype":"success","result":"OK","usage":{"input_tokens":12,"output_tokens":8}}"#,engine:.claude)
+        precondition(claude.usage?.input == 12 && claude.usage?.output == 8)
+        var malformed = ChatEvents()
+        malformed.read(#"{"type":"turn.completed","usage":{"input_tokens":-1,"output_tokens":8}}"#,engine:.codex)
+        precondition(malformed.usage == nil)
+        print("PASS reported token usage and unavailable malformed usage")
         let root = URL(fileURLWithPath:CommandLine.arguments[1])
         let path = root.appendingPathComponent("bin").path
         let folder = root.appendingPathComponent("project space")
@@ -46,6 +56,7 @@ import Foundation
                 local.draft = "research"
                 await local.send()
                 precondition(local.current?.turns.last?.state == "已完成",local.message)
+                precondition(local.current?.turns.last?.usage?.input == 120 && local.current?.turns.last?.usage?.output == 45)
                 precondition(local.current?.turns.last?.references == ["notes A.txt"] && local.references.isEmpty)
             }
             let item = local.current!
@@ -61,6 +72,7 @@ import Foundation
         } else {
             let project = desk.projects.first!
             precondition(project.analysisFolder?.lastPathComponent == "project space")
+            precondition(local.chats.allSatisfy { $0.turns.last?.usage?.input == 120 })
             precondition(local.chats.count == 2 && local.chats.allSatisfy { $0.projectID == project.id && $0.title == "Example" && $0.model == "fixture" })
             let children = desk.rows.filter { $0.project == project.id }
             precondition(children.count == 2 && children.allSatisfy { $0.sourceChat == local.current?.id })

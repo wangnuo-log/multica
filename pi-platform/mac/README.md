@@ -1,6 +1,6 @@
 # Multica PI on Intel Macs
 
-Version 2.4 starts in the native SwiftUI personal workspace (macOS 13+).
+Version 2.4.2 starts in the native SwiftUI personal workspace (macOS 13+).
 The local library and chat history open without Docker, a Multica login or
 a network. Online model calls still require a configured provider.
 The optional PI_WEB_DESK=1 build retains the bundled React workspace and
@@ -47,7 +47,18 @@ Choose 本机 AI 对话 and use the compose icon at the top of the conversation
 list to start a Codex or Claude Code chat. Collapse individual projects
 with the disclosure arrows or hide the list with the sidebar button.
 The ellipsis menu on a thread includes rename, milestone notes and a new
-conversation in the same folder. The model menu is below the input.
+conversation in the same folder. The model menu is below the input. The adjacent chart icon opens 模型与上下文:
+choose a remembered model or enter a model ID, then apply it to the next turn.
+Reported input/output token usage is saved with each completed turn. Missing
+usage, account balance, context limits and compaction status remain explicitly
+unavailable; character counts and attachment bytes are not token occupancy.
+No account balance API is configured and the client does not read provider credentials.
+
+Agent replies and team issue descriptions/comments render headings, inline
+Markdown, lists, checklists, quotes, fenced code and simple pipe tables.
+Code can be copied; long code and tables scroll horizontally. HTML is plain
+text; remote images, math rendering and escaped pipes in tables are not supported.
+Only HTTP/HTTPS links open from replies.
 Only select a trusted directory. Each chat fixes its engine and directory.
 The app searches ~/.local/bin, Homebrew, /usr/local/bin, the Codex app
 resources and the launch PATH. Install and sign in to the CLI separately.
@@ -72,7 +83,15 @@ replay is provided.
 ## Personal automation and profile
 
 Filter routines by enabled or paused state and profile entries by confirmed
-or inferred status. A completed attempt disables manual reruns for the day.
+or inferred status. Automation shows enabled rules, today's successful and
+failed attempts, the next eligible time, and expandable execution history.
+Any attempt disables manual reruns for the day, including failed attempts.
+A manual run before the scheduled time defers the next attempt to a later day.
+
+Profile opens a graph grouped by dimension around the local user. Select a
+node to filter its evidence cards, or switch to the accessible list to inspect,
+correct or delete entries. Lines indicate ownership, not inferred research
+relationships. Confirmed and inferred entries keep their source labels.
 
 自动化 runs in the open app on launch and every 30 seconds. Daily and weekly
 rules use local time. A manual run counts toward the same one-attempt limit
@@ -104,7 +123,7 @@ private offline payload and signing credentials are outside the repository.
 cd pi-platform/mac
 out=$(mktemp -d "$HOME/PI-build.XXXXXX")
 WORKBENCH_IMAGE=pi-workbench:local bash images.sh "$out"
-bash build.sh "$out" 2.4.1
+bash build.sh "$out" 2.4.2
 ```
 
 The resulting DMG contains an ad hoc signed app and an Applications link.
@@ -121,7 +140,14 @@ the same macOS user and has no additional application-level encryption.
 
 Team mode accepts a system-trusted HTTPS origin, defaulting to
 https://localhost:13130. Confirm the server before entering credentials.
-A successful login saves the address. Sign out to change servers.
+A successful login saves the address. 连接设置 shows the current origin and
+email. Passwords remain masked at entry and are cleared before login; neither
+passwords nor session tokens are persisted. Sign out to change servers or accounts.
+Enable 每 30 秒刷新 for periodic project/task reads while team mode is visible.
+Refresh preserves filters and the last successful list on a same-space failure;
+the error and last-read timestamp remain visible. Switching spaces clears the
+old list before requesting the new one. Refresh pauses while editing, viewing
+a task or connection settings; it is polling, not a WebSocket subscription.
 Sign in, select a workspace and request a refresh to read the default
 project and issue pages. Only an explicit save keeps a single offline copy
 of those records (including descriptions) across restarts. The copy remains
@@ -208,9 +234,9 @@ through all seven states; each column scrolls vertically. Project details and
 analysis milestones scroll within their content areas so input controls stay
 inside the window.
 
-`PI_PREVIEW=1 bash build.sh "$out" 2.4.1` creates a separate preview identity.
-Its window is titled `Multica PI 2.4.1 · 离线模拟试用` and it uses
-`~/Library/Application Support/Multica PI 2.4.1 Preview`. Open that app from
+`PI_PREVIEW=1 bash build.sh "$out" 2.4.2` creates a separate preview identity.
+Its window is titled `Multica PI 2.4.2 · 离线模拟试用` and it uses
+`~/Library/Application Support/Multica PI 2.4.2 Preview`. Open that app from
 its build folder to try it alongside the installed client. Do not drag a
 preview over the installed app. The native preview skips Docker assets and DMG creation. It simulates model replies and two teams in memory. Real API calls, CLI launches and legacy tools are disabled. The preview does not import personal data.
 
@@ -221,3 +247,22 @@ sections, and checks that pages do not change the window size. It also records
 scroll and editor evidence. This is native SwiftUI verification; no browser,
 model provider, real team login or production library is used. A headless
 runner cannot substitute for this GUI test.
+
+## Isolated connected trial
+
+`PI_CLIENT_TRIAL=1 bash build.sh "$out" 2.4.2` builds a separate native app with
+real CLI execution and team HTTPS requests. It uses
+`~/Library/Application Support/Multica PI 2.4.2 Connected Trial` and bundle ID
+`org.multicapi.local.connectedtrial242`; it never opens the installed app's
+personal library. It has no sample records or model account bundled. Open
+团队空间 → 连接设置 and supply your own trusted server origin, email and password.
+The complete team workbench opens the same server in a separate WebKit login.
+This mode omits Docker images and the legacy independent-site creation entry.
+Do not combine it with PI_PREVIEW or PI_WEB_DESK. The offline preview remains
+a different app/profile with synthetic replies and teams.
+
+Verification for 2.4.2 uses fake CLI events, a loopback HTTPS fixture and native
+SwiftUI layout snapshots. No real model call, account login, balance lookup,
+research data or team publication is part of those checks. Browser tests do
+not replace the native window checks. Real account interoperability and
+VoiceOver remain unverified.

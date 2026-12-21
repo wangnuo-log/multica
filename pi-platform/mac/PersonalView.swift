@@ -7,13 +7,18 @@ struct PersonalView: View {
     @State private var clear = false
     @State private var removing: Trait?
     @State private var filter = 0
+    @State private var graph = true
+    @State private var selectedTrait: UUID?
     var profile: Bool { desk.pane == .profile }
 
     var visibleRules: [Routine] {
         desk.personal.rules.filter { filter == 0 || $0.enabled == (filter == 1) }
     }
     var visibleTraits: [Trait] {
-        desk.personal.traits.filter { filter == 0 || $0.confirmed == (filter == 1) }
+        desk.personal.traits.filter { trait in
+            (filter == 0 || trait.confirmed == (filter == 1)) &&
+            (!graph || selectedTrait == nil || trait.field == desk.personal.traits.first { $0.id == selectedTrait }?.field)
+        }
     }
 
     var body: some View {
@@ -41,16 +46,33 @@ struct PersonalView: View {
             } else {
                 Text("按本机时间运行，每条规则每天最多一次，手动运行也计入。退出后暂停，当天重开会补跑。").foregroundColor(muted)
             }
+            if !profile { automationSummary }
+            HStack {
             Picker("筛选",selection:$filter) {
                 Text("全部").tag(0)
                 Text(profile ? "本人确认" : "已启用").tag(1)
                 Text(profile ? "本机推断" : "已暂停").tag(2)
             }.labelsHidden().pickerStyle(.segmented).frame(width:300)
-                .onChange(of:desk.pane) { _ in filter = 0 }
+                .onChange(of:desk.pane) { _ in filter = 0; selectedTrait = nil }
+                .onChange(of:filter) { _ in selectedTrait = nil }
+            Spacer()
+            if profile {
+                Picker("视图",selection:$graph) {
+                    Text("图谱").tag(true)
+                    Text("列表").tag(false)
+                }.pickerStyle(.segmented).frame(width:130)
+            }
+            }
             Divider()
             ScrollView {
                 LazyVStack(alignment:.leading,spacing:14) {
                     if profile {
+                        if graph, !desk.personal.traits.isEmpty {
+                            ProfileGraph(traits:desk.personal.traits.filter { filter == 0 || $0.confirmed == (filter == 1) },selection:$selectedTrait)
+                            if selectedTrait != nil {
+                                Button("显示全部维度") { selectedTrait = nil }
+                            }
+                        }
                         if desk.personal.traits.isEmpty { Text("还没有画像。可手动填写偏好，或开启本机统计。") }
                         else if visibleTraits.isEmpty { Text("这个分类还没有画像记录。").foregroundColor(muted) }
                         ForEach(visibleTraits) { trait in
@@ -93,6 +115,22 @@ struct PersonalView: View {
         }
     }
 
+    var automationSummary: some View {
+        let today = desk.personal.runs.filter { Calendar.current.isDateInToday($0.date) }
+        return HStack(spacing:12) {
+            stat("已启用", "\(desk.personal.rules.filter(\.enabled).count)", "bolt.circle")
+            stat("今日完成", "\(today.filter { $0.error == nil }.count)", "checkmark.circle")
+            stat("今日失败", "\(today.filter { $0.error != nil }.count)", "exclamationmark.circle")
+        }
+    }
+
+    func stat(_ title: String, _ value: String, _ icon: String) -> some View {
+        VStack(alignment:.leading,spacing:8) {
+            Label(title,systemImage:icon).font(.caption).foregroundColor(muted)
+            Text(value).font(.title2.bold()).foregroundColor(ink)
+        }.frame(maxWidth:.infinity,alignment:.leading).padding(14).background(paper).cornerRadius(12)
+    }
+
     func ruleCard(_ rule: Routine) -> some View {
         let history = desk.personal.runs.filter { $0.routine == rule.id }
         let ranToday = history.contains { Calendar.current.isDateInToday($0.date) }
@@ -105,7 +143,7 @@ struct PersonalView: View {
                 Text(rule.name).font(.headline).lineLimit(2)
                 Spacer()
                 Button("编辑") { editingRule = rule }
-                Button(ranToday ? "今日已运行" : "立即运行") { desk.execute(rule,at:Date()) }.disabled(!rule.enabled || ranToday)
+                Button(ranToday ? "今日已尝试" : "立即运行") { desk.execute(rule,at:Date()) }.disabled(!rule.enabled || ranToday)
                 Toggle("启用",isOn:Binding(get:{ rule.enabled },set:{ value in
                     desk.updatePersonal { data in
                         if let i = data.rules.firstIndex(where:{ $0.id == rule.id }) { data.rules[i].enabled = value }
@@ -114,7 +152,16 @@ struct PersonalView: View {
             }
             Text([desk.projectNames[rule.project] ?? "全部项目",rule.title.isEmpty ? "" : rule.action.rawValue,rule.frequency.rawValue,weekday,time]
                 .filter { !$0.isEmpty }.joined(separator:"  ·  ")).foregroundColor(muted)
-            if history.isEmpty { Text("尚未运行").font(.caption) }
+            HStack {
+                Label(!rule.enabled ? "已暂停" : ranToday ? "今日已尝试" : rule.frequency == .manual ? "等待手动触发" : "等待计划触发",
+                      systemImage:!rule.enabled ? "pause.circle" : "clock").font(.caption).foregroundColor(muted)
+                if let next = rule.nextScheduled(after:Date(),attemptedToday:ranToday) {
+                    Text("下次：" + next.formatted(date:.abbreviated,time:.shortened)).font(.caption).foregroundColor(muted)
+                }
+            }
+            if history.isEmpty { Text("尚未运行").font(.caption).foregroundColor(muted) }
+            else {
+            DisclosureGroup("执行记录 · \(history.count) 次") {
             ForEach(history) { run in
                 Divider()
                 Text(run.date.formatted() + "  ·  " + (run.error ?? "已生成 \(run.ids.count) 项"))
@@ -127,6 +174,8 @@ struct PersonalView: View {
                         }.buttonStyle(.plain).foregroundColor(ink)
                     }
                 }
+            }
+            }
             }
         }.padding(16).background(paper).cornerRadius(12)
     }

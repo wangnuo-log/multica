@@ -5,11 +5,12 @@ struct TeamView: View {
     let legacy: () -> Void
     @State private var invitations = [Invitation]()
     @State private var joining: Invitation?
-    @State private var email = ""
-    @State private var password = ""
     @State private var confirm = false
     @State private var preview = false
     @State private var forget = false
+    @State private var connectionSettings = false
+    @State private var autoRefresh = false
+    private let refreshTimer = Timer.publish(every:30,on:.main,in:.common).autoconnect()
 
     var body: some View {
         VStack(alignment:.leading,spacing:18) {
@@ -21,6 +22,7 @@ struct TeamView: View {
                 #endif
                 if desk.busy { ProgressView().controlSize(.small) }
                 if desk.pane == .team {
+                    Button("连接设置") { connectionSettings = true }
                     #if PREVIEW || LAYOUT_TEST
                     Text("离线模拟 · 发布内容仅本次运行可见").foregroundColor(muted)
                     #else
@@ -43,6 +45,20 @@ struct TeamView: View {
                 } else {
                     Button("移除离线副本…") { forget = true }
                 }
+            }
+            if desk.pane == .team, desk.api != nil {
+                HStack(spacing:12) {
+                    Image(systemName:"network").foregroundColor(ink)
+                    VStack(alignment:.leading,spacing:4) {
+                        Text(desk.api?.origin.absoluteString ?? "").font(.callout).textSelection(.enabled)
+                        Text(desk.teamEmail.isEmpty ? "离线模拟账号" : desk.teamEmail).font(.caption).foregroundColor(muted)
+                    }
+                    Spacer()
+                    Toggle("每 30 秒刷新",isOn:$autoRefresh).toggleStyle(.switch).fixedSize()
+                    Button("刷新") {
+                        if let space = desk.online?.space { desk.run { try await desk.sync(space,refreshing:true) } }
+                    }.disabled(desk.online == nil)
+                }.padding(12).background(paper).cornerRadius(12)
             }
             if let api = desk.api, !invitations.isEmpty {
                 Menu("加入受邀空间") {
@@ -115,6 +131,15 @@ struct TeamView: View {
             }
             Spacer(minLength:0)
         }.padding(26).buttonStyle(SecondaryAction()).disabled(desk.busy)
+        .onReceive(refreshTimer) { _ in
+            if autoRefresh, desk.pane == .team, !desk.busy, !connectionSettings, !desk.compose, desk.detail == nil,
+               let space = desk.online?.space {
+                desk.run { try await desk.sync(space,refreshing:true) }
+            }
+        }
+        .sheet(isPresented:$connectionSettings) {
+            TeamConnectionSettings(desk:desk)
+        }
         #if WEB_DESK
         .sheet(isPresented:$preview) {
             VStack {
@@ -145,25 +170,7 @@ struct TeamView: View {
         }
     }
 
-    var login: some View {
-        VStack(spacing:15) {
-            Spacer()
-            Image(systemName:"person.2.circle.fill").font(.system(size:44)).foregroundColor(ink)
-            Text("连接 PI 团队").font(.title2.bold())
-            Text("请核对服务器地址，登录信息会发送到该地址。").foregroundColor(muted)
-            TextField("HTTPS 服务器地址",text:$desk.server)
-                .onChange(of:desk.server) { _ in password = "" }
-            TextField("团队邮箱",text:$email)
-            SecureField("密码",text:$password)
-            Button("登录团队") {
-                let value = password
-                password = ""
-                desk.run { try await desk.login(email,value) }
-            }.buttonStyle(.borderedProminent).disabled(email.isEmpty || password.isEmpty).keyboardShortcut(.defaultAction)
-            Text("登录仅在本次运行中有效").font(.caption).foregroundColor(muted)
-            Spacer()
-        }.controlSize(.large).frame(width:350).frame(maxWidth:.infinity)
-    }
+    var login: some View { TeamLogin(desk:desk) }
 
     func content(_ snapshot: Snapshot) -> some View {
         let matches = snapshot.issues.filter { row in
@@ -301,10 +308,10 @@ struct Detail: View {
             Text(item.title).font(.title2.bold())
             ScrollView {
                 VStack(alignment:.leading,spacing:12) {
-                    Text(item.description ?? "").textSelection(.enabled)
+                    MarkdownReply(source:item.description ?? "")
                     ForEach(comments) { comment in
                         Divider()
-                        Text(comment.content).textSelection(.enabled)
+                        MarkdownReply(source:comment.content)
                     }
                 }.frame(maxWidth:.infinity,alignment:.leading)
             }.frame(height:220)
@@ -385,5 +392,64 @@ struct PublishSelection: View {
                 }.disabled(selection.isEmpty).buttonStyle(.borderedProminent)
             }
         }.padding(22).frame(width:520,height:420)
+    }
+}
+
+struct TeamLogin: View {
+    @ObservedObject var desk: Desk
+    @State private var email = ""
+    @State private var password = ""
+    var body: some View {
+        VStack(spacing:15) {
+            Spacer()
+            Image(systemName:"person.2.circle.fill").font(.system(size:44)).foregroundColor(ink)
+            Text("连接 PI 团队").font(.title2.bold())
+            Text("请核对服务器地址，登录信息会发送到该地址。").foregroundColor(muted)
+            VStack(spacing:15) {
+                TextField("HTTPS 服务器地址",text:$desk.server)
+                    .onChange(of:desk.server) { _ in password = "" }
+                TextField("团队邮箱",text:$email)
+                SecureField("密码",text:$password)
+            }
+            Button("登录团队") {
+                let value = password
+                password = ""
+                desk.error = ""
+                desk.run { try await desk.login(email,value) }
+            }.buttonStyle(.borderedProminent).disabled(email.isEmpty || password.isEmpty).keyboardShortcut(.defaultAction)
+            if desk.busy { ProgressView("正在连接…").controlSize(.small) }
+            if !desk.error.isEmpty { Text(desk.error).font(.caption).foregroundColor(.red).fixedSize(horizontal:false,vertical:true) }
+            Text("登录仅在本次运行中有效").font(.caption).foregroundColor(muted)
+            Spacer()
+        }.controlSize(.large).frame(width:350).frame(maxWidth:.infinity)
+    }
+
+}
+
+struct TeamConnectionSettings: View {
+    @ObservedObject var desk: Desk
+    @Environment(\.dismiss) var dismiss
+    var body: some View {
+        VStack(alignment:.leading,spacing:16) {
+            HStack {
+                Text("团队连接设置").font(.title2.bold())
+                Spacer()
+                Button("完成") { dismiss() }.buttonStyle(SecondaryAction())
+            }
+            if desk.api != nil {
+                LabeledContent("登录 URL",value:desk.api?.origin.absoluteString ?? "")
+                LabeledContent("邮箱",value:desk.teamEmail.isEmpty ? "模拟账号" : desk.teamEmail)
+                LabeledContent("密码",value:"本次登录有效 · 未保存")
+                Text("更换地址或账号需先退出，重新输入邮箱与密码。").foregroundColor(muted)
+                #if !PREVIEW && !LAYOUT_TEST
+                Button("退出并更换连接") {
+                    desk.signOut()
+                    desk.switchTo(.team)
+                }
+                #else
+                Text("此试用包使用模拟团队，不会向服务器发送凭据。").foregroundColor(muted)
+                #endif
+            } else { TeamLogin(desk:desk) }
+        }.padding(24).frame(width:490,height:440)
     }
 }

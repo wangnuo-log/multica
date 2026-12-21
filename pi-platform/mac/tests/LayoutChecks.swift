@@ -5,6 +5,11 @@ import SwiftUI
 func runChecks(_ desk: Desk, in view: NSView) {
     Task {
         do {
+            let blocks = MarkdownBlock.parse("## Heading\n- [ ] Action\n> Quote\n| A | B |\n| --- | --- |\n| 1 | 2 |\n```swift\nlet n = 1\n```")
+            precondition(blocks.map(\.kind) == [.heading,.list,.quote,.table,.code])
+            precondition(blocks[3].rows == [["A","B"],["1","2"]])
+            precondition(MarkdownBlock.parse("```text\nincomplete").first?.text == "incomplete")
+            precondition(MarkdownBlock.parse("| plain | text |\nnot a separator").allSatisfy { $0.kind == .text })
             var project = Record(.projects,"【模拟数据】科研项目与组会材料整理")
             project.analysisFolder = site
             project.note = String(repeating:"整理文献证据、核对实验记录并准备组会。",count:12)
@@ -104,6 +109,26 @@ func runChecks(_ desk: Desk, in view: NSView) {
                     report += "\(name)-\(label): requested \(size), actual \(view.bounds.size), window \(desktop.home.frame.size)\n"
                 }
             }
+            let panel = NSPanel(contentRect:NSRect(x:0,y:0,width:530,height:660),
+                                styleMask:[.titled],backing:.buffered,defer:false)
+            @MainActor func capturePanel<V: View>(_ content: V, _ name: String) async throws {
+                let host = NSHostingView(rootView:content.background(Color.white).preferredColorScheme(.light).tint(ink))
+                panel.contentView = host
+                panel.center()
+                panel.makeKeyAndOrderFront(nil)
+                try await Task.sleep(nanoseconds:500_000_000)
+                host.layoutSubtreeIfNeeded()
+                guard let rep = host.bitmapImageRepForCachingDisplay(in:host.bounds) else { throw Problem("Panel snapshot failed") }
+                host.cacheDisplay(in:host.bounds,to:rep)
+                try rep.representation(using:.png,properties:[:])?.write(to:site.appendingPathComponent(name + ".png"))
+                report += "\(name): \(host.bounds.size)\n"
+                panel.orderOut(nil)
+            }
+            try await capturePanel(ModelPanel(chat:desk.chat),"model-context")
+            try await capturePanel(TeamConnectionSettings(desk:desk),"team-settings")
+            let empty = try Desk(directory:site.appendingPathComponent("login-fixture"))
+            try await capturePanel(TeamConnectionSettings(desk:empty),"team-login")
+            report += "Markdown headings, checklist, quote, table, code and incomplete streaming fence passed.\n"
             var expense = Record(.finance,"【模拟】长说明支出")
             expense.comments = [String(repeating:"【模拟】本机评论。",count:30)]
             desk.editing = expense
