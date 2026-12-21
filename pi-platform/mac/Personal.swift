@@ -46,6 +46,7 @@ struct Trait: Identifiable, Codable {
     var evidence = "手动填写"
     var confirmed = true
     var date = Date()
+    var source: UUID?
 }
 
 struct Personal: Codable {
@@ -55,6 +56,7 @@ struct Personal: Codable {
         let date: Date
         let ids: [String]
         let error: String?
+        var summary: String?
     }
     var rules = [Routine]()
     var runs = [Run]()
@@ -70,7 +72,7 @@ struct Personal: Codable {
 
     mutating func infer(_ chats: [AnalysisChat], names: [String:String]) {
         guard learning else { return }
-        let active = chats.filter { !$0.turns.isEmpty }
+        let active = chats.filter { !$0.turns.isEmpty && $0.imported != true }
         func mostUsed(_ values: [String]) -> (String,Int)? {
             let counts = Dictionary(grouping:values,by: { $0 }).mapValues { $0.count }
             guard let key = counts.keys.sorted().max(by:{ counts[$0]! < counts[$1]! }) else { return nil }
@@ -123,6 +125,7 @@ extension Desk {
         }
         var ids = [String]()
         var failure: String?
+        var summary: String?
         do {
             guard rule.project.isEmpty || projects.contains(where:{ $0.id == rule.project }) else {
                 throw Problem("关联项目已归档，请更换项目。")
@@ -134,10 +137,9 @@ extension Desk {
             case .summary, .review:
                 let review = rule.action == .review
                 let list = review ? tasks.filter { !["已完成","已取消"].contains($0.state) } : tasks
-                var report = Record(review ? .tasks : .results,rule.name + " · " + now.formatted(date:.numeric,time:.omitted))
+                var report = Record(.tasks,rule.name + " · " + now.formatted(date:.numeric,time:.omitted))
                 report.note = "任务快照 · 共 \(list.count) 项\n" + list.map { "【\($0.state)】\($0.title)" }.joined(separator:"\n")
-                if !review { report.state = "其他" }
-                output = [report]
+                if review { output = [report] } else { summary = report.note }
             case .meeting:
                 var turn = AnalysisChat.Turn(question:"")
                 turn.answer = rule.details
@@ -158,6 +160,42 @@ extension Desk {
                 else { try save(row); ids.append(row.id) }
             }
         } catch { failure = error.localizedDescription; self.error = failure! }
-        updatePersonal { $0.runs.insert(.init(routine:rule.id,date:now,ids:ids,error:failure),at:0) }
+        updatePersonal { $0.runs.insert(.init(routine:rule.id,date:now,ids:ids,error:failure,summary:summary),at:0) }
+    }
+}
+
+extension Personal {
+    mutating func analyze(_ item: AnalysisChat, projectName: String?) {
+        let key = item.id
+        traits.removeAll { $0.source == key && !$0.confirmed }
+        let evidence = "\(item.engine.rawValue) · \(item.turns.count) 轮 · \(item.folder.lastPathComponent)"
+        func suggest(_ field: String, _ value: String, _ why: String) {
+            guard !value.isEmpty, !hidden.contains(field),
+                  !traits.contains(where:{ $0.source == key && $0.field == field && ($0.confirmed || $0.value == value) }) else { return }
+            traits.append(Trait(field:field,value:String(value.prefix(120)),evidence:evidence + " · " + why,confirmed:false,source:key))
+        }
+        suggest("参与项目",projectName ?? item.folder.lastPathComponent,projectName == nil ? "工作目录" : "归属项目")
+        suggest("执行工具",item.engine.rawValue,"导入来源")
+        if let model = item.model { suggest("会话模型",model,"最后记录的模型") }
+        let text = item.turns.map(\.question).joined(separator:"\n")
+        for (category,words) in [("开发与调试",["修复","代码","编译","bug","测试"]),("文献整理",["文献","论文","综述"]),
+                                 ("项目规划",["计划","进度","排期"]),("数据分析",["统计","数据分析","绘图"]),
+                                 ("会议整理",["组会","会议","纪要"]),("写作",["润色","撰写","改写"])] {
+            if let match = words.first(where:{ text.localizedCaseInsensitiveContains($0) }) {
+                suggest("任务类型",category,"问题包含「\(match)」")
+            }
+        }
+        for topic in ["人工智能","机器学习","知识图谱","统计建模","数据可视化","软件工程","文献计量"] {
+            let mentions = item.turns.filter { $0.question.contains(topic) }.count
+            if mentions >= 2 { suggest("研究方向",topic,"有 \(mentions) 轮问题提及该主题") }
+        }
+        let listCount = item.turns.filter { $0.question.contains("清单") }.count
+        if listCount >= 2 { suggest("工作习惯","偏好清单","有 \(listCount) 轮问题要求清单") }
+        for turn in item.turns.suffix(3) {
+            for task in turn.suggestions.prefix(5) {
+                let safe = task.replacingOccurrences(of:#"[0-9]{7,}"#,with:"…",options:.regularExpression)
+                suggest("待办线索",safe,"回复中的未勾选清单，需核对")
+            }
+        }
     }
 }

@@ -46,6 +46,20 @@ func runChecks(_ desk: Desk, in view: NSView) {
             desk.execute(routine,at:Date())
             let space = desk.spaces[0]
             try await desk.sync(space)
+            func day(_ offset: Int) -> String {
+                let f = DateFormatter()
+                f.dateFormat = "yyyy-MM-dd"
+                return f.string(from:Calendar.current.date(byAdding:.day,value:offset,to:Date())!)
+            }
+            desk.online?.issues = [
+                Remote(id:"1",title:"核对文献数据",description:nil,identifier:"DEMO-1",status:"done",project_id:nil,start_date:day(-8),due_date:day(-4),assignee_id:"a",ownerLabel:"小陈"),
+                Remote(id:"2",title:"整理实验记录",description:nil,identifier:"DEMO-2",status:"in_progress",project_id:nil,start_date:day(-5),due_date:day(-1),assignee_id:"b",ownerLabel:"小林"),
+                Remote(id:"3",title:"汇总组会提纲",description:nil,identifier:"DEMO-3",status:"in_progress",project_id:nil,start_date:day(-2),due_date:day(5),assignee_id:"a",ownerLabel:"小陈"),
+                Remote(id:"4",title:"确认下一阶段排期",description:nil,identifier:"DEMO-4",status:"todo",project_id:nil)
+            ]
+            if let sampleChat = desk.chat.current {
+                desk.updatePersonal { $0.analyze(sampleChat,projectName:project.title) }
+            }
             let sizes: [(String,NSSize)] = [("small",NSSize(width:935,height:578)),
                                             ("regular",NSSize(width:1150,height:713)),
                                             ("large",NSScreen.main?.visibleFrame.size ?? NSSize(width:1440,height:878)),
@@ -70,7 +84,7 @@ func runChecks(_ desk: Desk, in view: NSView) {
                                           (.chat,.tasks,"chat"),(.team,.tasks,"team"),(.automation,.tasks,"automation"),(.profile,.tasks,"profile")] {
                     if mode == .research { desk.showProject(project.id) }
                     else { desk.switchTo(mode,area) }
-                    if mode == .team { desk.pendingText = "模拟分享内容" }
+                    if mode == .team && name == "small" { desk.pendingText = "模拟分享内容" }
                     try await Task.sleep(nanoseconds:400_000_000)
                     view.layoutSubtreeIfNeeded()
                     guard let rep = view.bitmapImageRepForCachingDisplay(in:view.bounds), view.bounds.width > 0 else {
@@ -129,7 +143,17 @@ func runChecks(_ desk: Desk, in view: NSView) {
             let empty = try Desk(directory:site.appendingPathComponent("login-fixture"))
             try await capturePanel(TeamConnectionSettings(desk:empty),"team-login")
             report += "Markdown headings, checklist, quote, table, code and incomplete streaming fence passed.\n"
-            var expense = Record(.finance,"【模拟】长说明支出")
+            let folder = site.appendingPathComponent("import-fixture")
+            try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+            let fixture = """
+            {"type":"session_meta","payload":{"id":"12345678-1111-4444-8888-123456789012","cwd":"/Demo/文献整理"}}
+            {"type":"event_msg","payload":{"type":"user_message","message":"【模拟】整理下周的文献讨论计划"}}
+            {"type":"event_msg","payload":{"type":"agent_message","message":"- [ ] 汇总证据表"}}
+            """
+            try fixture.write(to:folder.appendingPathComponent("sample.jsonl"),atomically:true,encoding:.utf8)
+            try await capturePanel(ImportView(desk:desk),"import")
+            try await capturePanel(SwitchEngine(chat:desk.chat,engine:.opencode,summary:"【模拟】继续梳理组会材料"),"switch")
+            var expense = Record(.tasks,"【模拟】长说明任务")
             expense.comments = [String(repeating:"【模拟】本机评论。",count:30)]
             desk.editing = expense
             try await Task.sleep(nanoseconds:500_000_000)

@@ -42,7 +42,7 @@ struct PersonalView: View {
                         $0.infer(desk.chat.chats,names:desk.projectNames)
                     }
                 })).toggleStyle(.switch)
-                Text("仅属于当前 Mac 用户。只统计会话数量，不分析正文。画像不会发送给模型或团队。").foregroundColor(muted)
+                Text("仅属于当前 Mac 用户。自动学习只统计原生会话，导入画像需另行勾选。画像不会发送给模型或团队。").foregroundColor(muted)
             } else {
                 Text("按本机时间运行，每条规则每天最多一次，手动运行也计入。退出后暂停，当天重开会补跑。").foregroundColor(muted)
             }
@@ -86,6 +86,15 @@ struct PersonalView: View {
                                     Button("删除") { removing = trait }
                                 }
                                 Text(trait.value).textSelection(.enabled)
+                                if let source = trait.source, let chat = desk.chat.chats.first(where:{ $0.id == source }) {
+                                    Button("来源会话 · " + String(chat.title.prefix(36))) {
+                                        desk.chat.selected = source
+                                        desk.switchTo(.chat)
+                                    }.disabled(desk.chat.running)
+                                    ForEach(desk.rows.filter { $0.kind == .tasks && $0.sourceChat == source && !$0.archived }) { task in
+                                        Button(task.title + " · " + task.state) { desk.open(task) }
+                                    }
+                                }
                                 Text(trait.evidence + " · " + trait.date.formatted()).font(.caption).foregroundColor(muted)
                             }.padding(16).background(paper).cornerRadius(12)
                         }
@@ -164,8 +173,9 @@ struct PersonalView: View {
             DisclosureGroup("执行记录 · \(history.count) 次") {
             ForEach(history) { run in
                 Divider()
-                Text(run.date.formatted() + "  ·  " + (run.error ?? "已生成 \(run.ids.count) 项"))
+                Text(run.date.formatted() + "  ·  " + (run.error ?? (run.summary == nil ? "已生成 \(run.ids.count) 项" : "工作摘要")))
                     .font(.caption).foregroundColor(run.error == nil ? muted : .red)
+                if let summary = run.summary { Text(summary).textSelection(.enabled) }
                 ForEach(run.ids,id:\.self) { id in
                     if let row = desk.rows.first(where:{ $0.id == id }) {
                         Button { desk.open(row) } label: {
@@ -212,7 +222,7 @@ struct RuleEditor: View {
                 Text(rule.action == .meeting ? "粘贴纪要，每行以 - [ ] 开头的内容生成一条待办" : "待办说明")
                 TextEditor(text:$rule.details).frame(height:95).border(Color.secondary.opacity(0.3))
             } else {
-                Text(rule.action == .summary ? "把手动任务的当前状态汇总到成果。" : "生成一条检查待办，列出未完成的手动任务。")
+                Text(rule.action == .summary ? "把手动任务的当前状态汇总到执行记录。" : "生成一条检查待办，列出未完成的手动任务。")
             }
             HStack {
                 Spacer()
@@ -238,7 +248,7 @@ struct TraitEditor: View {
         VStack(alignment:.leading,spacing:14) {
             Text("核对个人偏好").font(.title2.bold())
             Picker("维度",selection:$trait.field) {
-                ForEach(["研究方向","常用项目","常用工具","工作习惯","输出偏好"],id:\.self) { Text($0).tag($0) }
+                ForEach(["研究方向","常用项目","常用工具","工作习惯","输出偏好","参与项目","执行工具","会话模型","任务类型","待办线索"],id:\.self) { Text($0).tag($0) }
             }.disabled(desk.personal.traits.contains { $0.id == trait.id })
             TextField("填写偏好",text:$trait.value)
             Text(trait.evidence).foregroundColor(muted)
@@ -252,7 +262,7 @@ struct TraitEditor: View {
                         }
                         trait.confirmed = true
                         trait.date = Date()
-                        data.traits.removeAll { $0.id == trait.id || (!$0.confirmed && $0.field == trait.field) }
+                        data.traits.removeAll { $0.id == trait.id || (!$0.confirmed && $0.field == trait.field && $0.source == nil && trait.source == nil) }
                         data.traits.insert(trait,at:0)
                     }
                     dismiss()

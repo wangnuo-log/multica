@@ -4,7 +4,9 @@ struct ChatView: View {
     @ObservedObject var chat: LocalChat
     @ObservedObject var desk: Desk
     @State private var collecting: AnalysisChat.Turn?
-    @State private var kind = Section.results
+    @State private var importing = false
+    @State private var switching = false
+    @State private var destination = Engine.codex
     @State private var engine = Engine.codex
     @State private var notes = ""
     @State private var editing = false
@@ -48,7 +50,7 @@ struct ChatView: View {
                 Label("离线试用 · 模型回复和团队发布均为模拟",systemImage:"lock")
                     .font(.caption).foregroundColor(muted).frame(maxWidth:.infinity)
                 #else
-                Text("发送将包含附件正文，工具还可读取其他文件。模型服务可能收费，不自动同步到团队。")
+                Text("续聊会使用原工具的会话上下文。发送可能包含工作目录资料并产生费用，不自动同步到团队。")
                     .font(.caption).foregroundColor(muted).fixedSize(horizontal:false,vertical:true)
                 #endif
             }.padding(.horizontal,24).padding(.vertical,17).frame(maxWidth:.infinity)
@@ -110,6 +112,10 @@ struct ChatView: View {
                     if matches.isEmpty { Text(chat.chats.isEmpty ? "还没有会话" : "没有匹配的会话").foregroundColor(muted) }
                 }.padding(.top,6)
             }
+            Button { importing = true } label: {
+                Label("导入本地会话",systemImage:"square.and.arrow.down").frame(maxWidth:.infinity)
+            }.buttonStyle(SecondaryAction())
+            .sheet(isPresented:$importing) { ImportView(desk:desk) }
             Button { desk.switchTo(.personal,.projects) } label: {
                 Label("浏览全部项目",systemImage:"folder").frame(maxWidth:.infinity)
             }.buttonStyle(SecondaryAction())
@@ -162,7 +168,7 @@ struct ChatView: View {
                     .buttonStyle(SecondaryAction()).disabled(chat.running || item.turns.isEmpty)
                 Menu {
                     Button("重命名与模型设置") { configure(item) }
-                    Button("阶段成果") { notes = item.milestone; editing = true }
+                    Button("会话笔记") { notes = item.milestone; editing = true }
                     Button("在此目录新建对话") {
                         query = ""
                         collapsed.remove(item.projectID ?? "")
@@ -197,10 +203,9 @@ struct ChatView: View {
                                     Text(paths.joined(separator:" · ")).font(.caption).foregroundColor(muted)
                                 }
                                 if !turn.answer.isEmpty { MarkdownReply(source:turn.answer) }
-                                if turn.state == "已完成", let id = item.projectID, desk.projects.contains(where:{ $0.id == id }) {
+                                if turn.state == "已完成", item.projectID == nil || desk.projects.contains(where:{ $0.id == item.projectID }) {
                                     HStack(spacing:18) {
-                                        Button("保存为项目成果") { kind = .results; collecting = turn }
-                                        Button("提取待办") { kind = .tasks; collecting = turn }
+                                        Button("提取待办") { collecting = turn }
                                     }.buttonStyle(SecondaryAction())
                                 }
                             }.textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
@@ -233,6 +238,11 @@ struct ChatView: View {
                 .overlay(RoundedRectangle(cornerRadius:16).stroke(muted.opacity(0.24)))
                 .shadow(color:Color.black.opacity(0.05),radius:7,y:3)
         }
+        .sheet(isPresented:$switching) {
+            SwitchEngine(chat:chat,engine:destination,summary:item.turns.last.map {
+                "前一轮问题\n" + String($0.question.prefix(350)) + "\n\n回复节选\n" + String($0.answer.prefix(800))
+            } ?? "")
+        }
         .sheet(isPresented:$modelPanel) { ModelPanel(chat:chat) }
         .sheet(isPresented:$sharing) { PublishSelection(desk:desk,item:item) }
         .sheet(isPresented:$showingFile) {
@@ -254,11 +264,11 @@ struct ChatView: View {
             }.padding(24).frame(width:440)
         }
         .sheet(item:$collecting) { turn in
-            CollectSheet(desk:desk,item:item,turn:turn,kind:kind)
+            CollectSheet(desk:desk,item:item,turn:turn)
         }
         .sheet(isPresented:$editing) {
             VStack(alignment:.leading,spacing:14) {
-                Text("阶段成果与下一步").font(.title2.bold())
+                Text("会话笔记与下一步").font(.title2.bold())
                 Text("仅在本机保存，不会自动发给模型。").foregroundColor(muted)
                 TextEditor(text:$notes).border(Color.secondary.opacity(0.2))
                 HStack {
@@ -281,6 +291,14 @@ struct ChatView: View {
             if chat.running {
                 Text(chat.activity).foregroundColor(ink)
             } else {
+                Menu(item.engine.rawValue) {
+                    ForEach(Engine.allCases,id:\.self) { option in
+                        Button(option.rawValue + (chat.available(option) ? "" : " · 未安装")) {
+                            destination = option
+                            switching = true
+                        }.disabled(option == item.engine)
+                    }
+                }.menuStyle(.borderlessButton).frame(width:105).help("切换执行工具")
                 Menu(item.model ?? "默认模型") {
                     Button("工具默认") { chat.configure(title:item.alias ?? "",model:"") }
                     ForEach(chat.models(item.engine),id:\.self) { id in
@@ -288,7 +306,7 @@ struct ChatView: View {
                     }
                     Button("选择模型与查看用量…") { modelPanel = true }
                     Button("指定模型 ID…") { configure(item) }
-                }.menuStyle(.borderlessButton).frame(width:132)
+                }.menuStyle(.borderlessButton).frame(width:110)
                 Button { modelPanel = true } label: {
                     Image(systemName:"chart.pie").foregroundColor(ink)
                 }.buttonStyle(.plain).help("模型、额度与上下文").accessibilityLabel("模型、额度与上下文")
@@ -300,7 +318,7 @@ struct ChatView: View {
                     if panel.runModal() == .OK {
                         chat.selectFiles(chat.references + panel.urls.filter { !chat.references.contains($0) })
                     }
-                } label: { Label("添加文件",systemImage:"paperclip") }.buttonStyle(.plain).foregroundColor(ink)
+                } label: { Image(systemName:"paperclip").help("添加文件").accessibilityLabel("添加文件") }.buttonStyle(.plain).foregroundColor(ink)
                 ScrollView(.horizontal,showsIndicators:true) {
                     HStack {
                         ForEach(chat.references,id:\.self) { file in

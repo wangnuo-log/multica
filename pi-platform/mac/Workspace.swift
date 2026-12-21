@@ -77,14 +77,15 @@ struct DeskView: View {
                 VStack(spacing:4) {
                     nav("本机 AI 对话","bubble.left.and.bubble.right",compact) { desk.switchTo(.chat) }
                     nav("团队空间","person.2",desk.pane == .team) { desk.switchTo(.team) }
-                    nav("自动化","clock.arrow.circlepath",desk.pane == .automation) { desk.switchTo(.automation) }
-                    nav("我的画像","person.crop.circle",desk.pane == .profile) { desk.switchTo(.profile) }
                     Divider().padding(.vertical,7)
-                    ForEach(Section.allCases) { area in
+                    ForEach([Section.projects,.tasks,.calendar]) { area in
                         nav(area.rawValue,area.symbol,(desk.pane == .personal || desk.pane == .research) && desk.section == area) {
                             desk.switchTo(.personal,area)
                         }
                     }
+                    nav("自动化","clock.arrow.circlepath",desk.pane == .automation) { desk.switchTo(.automation) }
+                    nav("知识图谱","point.3.connected.trianglepath.dotted",desk.pane == .personal && desk.section == .knowledge) { desk.switchTo(.personal,.knowledge) }
+                    nav("我的画像","person.crop.circle",desk.pane == .profile) { desk.switchTo(.profile) }
                     if desk.copy != nil {
                         nav("离线副本","arrow.down.circle",desk.pane == .copy) { desk.switchTo(.copy) }
                     }
@@ -114,8 +115,6 @@ struct LocalView: View {
         switch section {
         case .calendar: return "新建日程"
         case .knowledge: return "添加节点"
-        case .finance: return "登记支出"
-        case .results: return "登记成果"
         default: return "新建" + section.rawValue
         }
     }
@@ -124,7 +123,7 @@ struct LocalView: View {
             let belongs = section == .calendar
                 ? item.day.map { Calendar.current.isDate($0,inSameDayAs:desk.day) } == true
                 : item.kind == section
-            return belongs && item.archived == desk.archived &&
+            return item.kind != .results && item.kind != .finance && belongs && item.archived == desk.archived &&
                 (desk.project.isEmpty || desk.project == item.project) &&
                 (desk.search.isEmpty || [item.title,item.note,item.category,item.state].joined().localizedCaseInsensitiveContains(desk.search))
         }
@@ -166,10 +165,6 @@ struct LocalView: View {
                     }.labelsHidden().frame(maxWidth:180)
                 }
                 if desk.archived { Text("已归档").foregroundColor(.orange) }
-            }
-            if section == .finance {
-                Text("合计 ¥" + String(format:"%.2f",filtered.reduce(0.0) { $0 + Double($1.cents)/100 }))
-                    .font(.title2.bold()).foregroundColor(ink)
             }
             if section == .knowledge && !filtered.isEmpty {
                 Graph(nodes:Array(filtered.prefix(10)),select:{ desk.open($0) })
@@ -268,7 +263,6 @@ struct LocalView: View {
                     Text(row.title).fontWeight(.semibold).lineLimit(2)
                     Spacer()
                     if row.kind == .projects && !row.archived { Label("进入项目",systemImage:"chevron.right").foregroundColor(ink) }
-                    if row.kind == .finance { Text("¥" + row.amount).monospacedDigit() }
                 }
                 if !row.note.isEmpty { Text(row.note).foregroundColor(muted).lineLimit(2) }
                 HStack {

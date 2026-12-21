@@ -9,6 +9,9 @@ struct TeamView: View {
     @State private var preview = false
     @State private var forget = false
     @State private var connectionSettings = false
+    @State private var gantt = true
+    @State private var owner = ""
+    @State private var state = ""
     @State private var autoRefresh = false
     private let refreshTimer = Timer.publish(every:30,on:.main,in:.common).autoconnect()
 
@@ -174,6 +177,8 @@ struct TeamView: View {
 
     func content(_ snapshot: Snapshot) -> some View {
         let matches = snapshot.issues.filter { row in
+            (owner.isEmpty || (row.assignee_id ?? "-") == owner) &&
+            (state.isEmpty || row.state == state) &&
             (desk.project.isEmpty || row.project_id == desk.project) &&
             (desk.search.isEmpty || row.title.localizedCaseInsensitiveContains(desk.search))
         }
@@ -183,15 +188,32 @@ struct TeamView: View {
                 Text(snapshot.date,style:.date)
                 Text(snapshot.date,style:.time)
                 Spacer()
-                Text("最近 \(snapshot.issues.count) 项任务 · \(snapshot.projects.count) 个项目")
+                Text("\(matches.count) / \(snapshot.issues.count) 项任务")
+                Picker("视图",selection:$gantt) {
+                    Text("甘特图").tag(true)
+                    Text("列表").tag(false)
+                }.pickerStyle(.segmented).labelsHidden().frame(width:144)
             }.font(.caption).foregroundColor(muted)
             HStack {
                 TextField("搜索团队任务",text:$desk.search)
                 Picker("",selection:$desk.project) {
                     Text("全部项目").tag("")
                     ForEach(snapshot.projects) { Text($0.title).tag($0.id) }
-                }.frame(width:190)
+                }.labelsHidden().frame(width:145)
+                Picker("负责人",selection:$owner) {
+                    Text("全部负责人").tag("")
+                    ForEach(Set(snapshot.issues.map { $0.assignee_id ?? "-" }).sorted(),id:\.self) { id in
+                        Text(snapshot.issues.first { ($0.assignee_id ?? "-") == id }?.owner ?? id).tag(id)
+                    }
+                }.labelsHidden().frame(width:138)
+                Picker("状态",selection:$state) {
+                    Text("全部状态").tag("")
+                    ForEach(Set(snapshot.issues.map(\.state)).sorted(),id:\.self) { Text($0).tag($0) }
+                }.labelsHidden().frame(width:115)
             }
+            if gantt && !matches.isEmpty {
+                ScheduleView(rows:matches,open:{ desk.detail = $0 })
+            } else {
             ScrollView {
                 LazyVStack(spacing:8) {
                     if matches.isEmpty {
@@ -206,13 +228,15 @@ struct TeamView: View {
                                 Text(row.identifier ?? "任务").font(.caption).foregroundColor(ink)
                                 Text(row.title).lineLimit(2)
                                 Spacer()
-                                Text(row.status ?? "").font(.caption).foregroundColor(muted)
+                                Text(row.owner).lineLimit(1).frame(maxWidth:124)
+                                Text(row.state).font(.caption).foregroundColor(muted)
                             }.padding(14).background(paper).cornerRadius(9).contentShape(Rectangle())
                         }.buttonStyle(.plain)
                     }
                 }
             }
-        }
+            }
+        }.onAppear { owner = ""; state = "" }
     }
 }
 
@@ -235,7 +259,7 @@ struct Composer: View {
     var sourcePicker: some View {
         Picker("来源",selection:$source) {
             Text("新建团队任务").tag("")
-            ForEach(desk.rows.filter { ($0.kind == .tasks || $0.kind == .results) && !$0.archived }) {
+            ForEach(desk.rows.filter { $0.kind == .tasks && !$0.archived }) {
                 Text($0.kind.rawValue + " · " + $0.title).tag($0.id)
             }
         }.onChange(of:source) { value in
@@ -256,9 +280,6 @@ struct Composer: View {
             HStack {
                 Text("发送的说明")
                 Spacer()
-                if let result = desk.rows.first(where:{ $0.id == source && $0.kind == .results }) {
-                    Button("填入成果正文供编辑") { note = result.note }.disabled(!note.isEmpty)
-                }
             }
             TextEditor(text:$note).frame(height:100).border(Color.gray.opacity(0.3))
             Text("只发送上面的标题、说明和团队项目。不会自动附带本机评论、对话或文件。发送后两边独立编辑。")
@@ -360,7 +381,7 @@ struct PublishSelection: View {
                 result.append(Part(id:"a"+turn.id.uuidString,name:"模型回复",text:turn.answer))
             }
         }
-        for row in desk.rows where !row.archived && row.sourceChat == item.id && [.tasks,.results].contains(row.kind) {
+        for row in desk.rows where !row.archived && row.sourceChat == item.id && row.kind == .tasks {
             result.append(Part(id:"r"+row.id,name:row.kind.rawValue,text:row.title + "\n" + row.note))
         }
         return result

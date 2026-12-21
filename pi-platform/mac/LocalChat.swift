@@ -2,7 +2,42 @@ import Foundation
 import Combine
 
 enum Engine: String, Codable, CaseIterable {
-    case codex = "Codex", claude = "Claude Code"
+    case codex = "Codex", claude = "Claude Code", opencode = "OpenCode"
+
+    static func validModel(_ value: String) -> Bool {
+        value.range(of:#"^[A-Za-z0-9][A-Za-z0-9_./:+-]{0,127}$"#,options:.regularExpression) != nil
+    }
+
+    static func configuredModels(home: URL) -> [Engine:[String]] {
+        struct Claude: Decodable { let model: String? }
+        struct Provider: Decodable { let models: [String:Empty]? }
+        struct Empty: Decodable {}
+        struct Config: Decodable { let model, small_model: String?; let provider: [String:Provider]? }
+        func read<T: Decodable>(_ type: T.Type, _ file: String) -> T? {
+            guard let data = try? Data(contentsOf:home.appendingPathComponent(file)) else { return nil }
+            let decoder = JSONDecoder()
+            decoder.allowsJSON5 = true
+            return try? decoder.decode(type,from:data)
+        }
+        var names = [Engine:[String]]()
+        if let model = read(Claude.self,".claude/settings.json")?.model,validModel(model) {
+            names[.claude] = [model]
+        }
+        for path in [".config/opencode/opencode.json",".config/opencode/opencode.jsonc"] {
+            guard let config = read(Config.self,path) else { continue }
+            var models = [config.model,config.small_model].compactMap { $0 }
+            for (provider,entry) in config.provider ?? [:] {
+                for model in (entry.models ?? [:]).keys { models.append(provider + "/" + model) }
+            }
+            names[.opencode,default:[]] += models.filter(validModel)
+        }
+        return names
+    }
+
+    func valid(_ id: String) -> Bool {
+        if self == .opencode { return id.range(of:#"^ses_[A-Za-z0-9_-]{3,128}$"#,options:.regularExpression) != nil }
+        return UUID(uuidString:id) != nil
+    }
 
     static var searchPath: String {
         let home = NSHomeDirectory()
@@ -12,8 +47,12 @@ enum Engine: String, Codable, CaseIterable {
     }
 
     func executable(in path: String) -> URL? {
+        var path = path
+        if self == .opencode && path == Self.searchPath {
+            path += ":\(NSHomeDirectory())/.opencode/bin:\(NSHomeDirectory())/.mirasim/agents/opencode/current/bin"
+        }
         for folder in path.split(separator:":") where folder.hasPrefix("/") {
-            let url = URL(fileURLWithPath:String(folder)).appendingPathComponent(self == .codex ? "codex" : "claude")
+            let url = URL(fileURLWithPath:String(folder)).appendingPathComponent(self == .codex ? "codex" : self == .claude ? "claude" : "opencode")
             if FileManager.default.isExecutableFile(atPath:url.path), !url.hasDirectoryPath { return url }
         }
         return nil
@@ -25,6 +64,9 @@ enum Engine: String, Codable, CaseIterable {
         case .codex:
             return ["exec","--sandbox","read-only","--skip-git-repo-check","--json"] + choice
                 + (session.map { ["resume",$0] } ?? []) + ["-"]
+        case .opencode:
+            return ["run","--format","json","--agent","plan"] + choice
+                + (session.map { ["--session",$0] } ?? [])
         case .claude:
             return ["-p","--output-format","stream-json","--verbose","--tools","Read,Glob,Grep",
                     "--allowedTools","Read,Glob,Grep","--permission-mode","dontAsk"] + choice
@@ -54,6 +96,7 @@ struct AnalysisChat: Codable, Identifiable {
     var milestone = ""
     var updated = Date()
     var model, alias: String?
+    var imported: Bool?
     var choices: [String]?
     var title: String { alias ?? String((turns.first?.question ?? folder.lastPathComponent).prefix(42)) }
 }
@@ -125,6 +168,19 @@ struct ChatEvents {
                 }
             }
             if type == "turn.failed" { failed = true }
+        case .opencode:
+            identifier = event["sessionID"] as? String
+            let part = event["part"] as? [String:Any]
+            if type == "text", let text = part?["text"] as? String {
+                answer += (answer.isEmpty ? "" : "\n") + text
+            }
+            if type == "step_start" { completed = false; activity = "正在分析资料" }
+            if type == "step_finish" {
+                completed = part?["reason"] as? String != "tool-calls"
+                if let tokens = part?["tokens"] as? [String:Any], let input = tokens["input"] as? Int, let output = tokens["output"] as? Int,
+                   input >= 0, output >= 0 { usage = TokenUsage(input:input,output:output) }
+            }
+            if type == "error" { failed = true }
         case .claude:
             identifier = event["session_id"] as? String
             if type == "assistant", let message = event["message"] as? [String:Any],
@@ -153,7 +209,7 @@ struct ChatEvents {
             }
         }
         if let id = identifier {
-            guard UUID(uuidString:id) != nil, session == nil || session == id else { failed = true; return }
+            guard engine.valid(id), session == nil || session == id else { failed = true; return }
             session = id
         }
     }
@@ -164,6 +220,7 @@ final class LocalChat: ObservableObject {
     private let directory: URL
     private let path: String
     let catalog: [String:Int]
+    var configured = [Engine:[String]]()
     private var process: Process?
     @Published private(set) var chats = [AnalysisChat]()
     @Published private(set) var activity = ""
@@ -209,7 +266,7 @@ final class LocalChat: ObservableObject {
         guard !running, var item = current else { return }
         let name = title.trimmingCharacters(in:.whitespacesAndNewlines)
         let choice = model.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard choice.isEmpty || choice.range(of:#"^[A-Za-z0-9][A-Za-z0-9_./:+-]{0,127}$"#,options:.regularExpression) != nil else {
+        guard choice.isEmpty || Engine.validModel(choice) else {
             message = "请核对模型 ID。"
             return
         }
@@ -221,7 +278,10 @@ final class LocalChat: ObservableObject {
     }
 
     func models(_ engine: Engine) -> [String] {
-        let names = chats.filter { $0.engine == engine }.flatMap { $0.choices ?? [] }
+        let matching = chats.filter { $0.engine == engine }
+        var names = matching.flatMap { $0.choices ?? [] }
+        names += matching.compactMap(\.model)
+        names += configured[engine] ?? []
         return Set(names).union(engine == .codex ? Array(catalog.keys) : []).sorted()
     }
 
@@ -265,7 +325,7 @@ final class LocalChat: ObservableObject {
                 where url.pathExtension == "json" {
                 guard var chat = try? JSONDecoder().decode(AnalysisChat.self,from:Data(contentsOf:url)),
                       chat.id.uuidString == url.deletingPathExtension().lastPathComponent,
-                      chat.session.map({ UUID(uuidString:$0) != nil }) ?? true else {
+                      chat.session.map({ chat.engine.valid($0) }) ?? true else {
                     message = "有对话无法读取，已保留原文件。"
                     continue
                 }
@@ -287,7 +347,7 @@ final class LocalChat: ObservableObject {
         #endif
     }
 
-    private func save(_ value: AnalysisChat) throws {
+    func save(_ value: AnalysisChat) throws {
         var chat = value
         chat.updated = Date()
         let url = directory.appendingPathComponent(chat.id.uuidString + ".json")
@@ -308,7 +368,7 @@ final class LocalChat: ObservableObject {
     func checkpoint(_ text: String) {
         guard !running, var chat = current else { return }
         chat.milestone = text
-        do { try save(chat); message = "已保存阶段成果" }
+        do { try save(chat); message = "已保存笔记" }
         catch { message = "保存失败，请检查本机存储。" }
     }
 
@@ -322,6 +382,10 @@ final class LocalChat: ObservableObject {
         guard !running, var chat = current else { return }
         let question = draft.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !question.isEmpty else { return }
+        if let model = chat.model, !Engine.validModel(model) {
+            message = "请在模型菜单选择有效模型。"
+            return
+        }
         #if !PREVIEW && !LAYOUT_TEST
         guard let binary = chat.engine.executable(in:path) else {
             message = "未找到 \(chat.engine.rawValue)，请先安装并登录。"
@@ -365,6 +429,9 @@ final class LocalChat: ObservableObject {
         task.arguments = chat.engine.arguments(session:chat.session,model:chat.model)
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = path
+        if chat.engine == .opencode {
+            env["OPENCODE_PERMISSION"] = #"{"*":"deny","read":"allow","glob":"allow","grep":"allow","external_directory":"deny"}"#
+        }
         task.environment = env
         task.standardInput = input
         task.standardOutput = output

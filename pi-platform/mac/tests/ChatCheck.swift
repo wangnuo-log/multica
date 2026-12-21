@@ -40,7 +40,7 @@ import Foundation
             for bad in [external,link,folder] {
                 precondition((try? LocalChat.relativePaths([bad],in:folder)) == nil)
             }
-            for engine in Engine.allCases {
+            for engine in [Engine.codex,.claude] {
                 local.create(engine,folder:folder,projectID:project.id)
                 local.configure(title:"Example",model:"fixture")
                 local.selectFiles([file])
@@ -68,7 +68,6 @@ import Foundation
             precondition(turn.suggestions == ["Check source","Review"])
             try desk.validateTasks(turn.suggestions,turn:turn)
             precondition(desk.rows.count == 1)
-            try desk.collect(turn,from:item,kind:.results,title:"Summary",note:"Edited")
             try desk.collect(turn,from:item,kind:.tasks,title:"Check source",note:"")
             precondition((try? desk.validateTasks(turn.suggestions,turn:turn)) == nil)
             precondition((try? desk.collect(turn,from:item,kind:.results,title:"Again",note:"")) == nil)
@@ -78,11 +77,11 @@ import Foundation
             precondition(local.chats.allSatisfy { $0.turns.last?.usage?.input == 120 })
             precondition(local.chats.count == 2 && local.chats.allSatisfy { $0.projectID == project.id && $0.title == "Example" && $0.model == "fixture" })
             let children = desk.rows.filter { $0.project == project.id }
-            precondition(children.count == 2 && children.allSatisfy { $0.sourceChat == local.current?.id })
-            precondition(children.contains { $0.kind == .results && $0.note == "Edited" })
+            precondition(children.count == 1 && children.allSatisfy { $0.sourceChat == local.current?.id })
+            precondition(children.allSatisfy { $0.kind == .tasks })
         }
         print("PASS project references, decisions and persistence")
-        for engine in Engine.allCases {
+        for engine in [Engine.codex,.claude] {
             let dir = root.appendingPathComponent(engine.rawValue)
             let chat = LocalChat(directory:dir,path:path)
             if CommandLine.arguments.last == "seed" {

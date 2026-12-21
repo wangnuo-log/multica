@@ -1,6 +1,6 @@
 # Multica PI on Intel Macs
 
-Version 2.4.3 starts in the native SwiftUI personal workspace (macOS 13+).
+Version 2.5.0 starts in the native SwiftUI personal workspace (macOS 13+).
 The local library and chat history open without Docker, a Multica login or
 a network. Online model calls still require a configured provider.
 The optional PI_WEB_DESK=1 build retains the bundled React workspace and
@@ -10,8 +10,7 @@ read-only team preview. Use its native tools window for local chat.
 
 Open 项目, create or open a project, choose a trusted folder and use 新建分析.
 Each new analysis captures the project ID and current directory. Changing
-the folder only affects future chats. The project shows its threads,
-results and tasks. Use 来源对话 to reopen the corresponding conversation.
+the folder only affects future chats. The project shows its threads and tasks. Use 来源对话 to reopen the corresponding conversation.
 Existing standalone chats stay independent.
 
 The chat sidebar groups threads by project and working folder. Search by
@@ -28,23 +27,50 @@ a chip only affects an unsent request. The app saves reference names and
 model IDs in the history.
 Activity labels reflect observed CLI events, not estimated percentages.
 
-On completed project replies, 保存为项目成果 opens an editable local draft.
-提取待办 proposes unchecked Markdown checklist items. Edit, add or drop
-items before confirming. Only confirmed items enter the task board.
-A source turn can produce one result and distinct task titles. Check
-existing entries before retrying a partial save. 阶段成果 remains a private
-chat note. It does not create a project record.
+提取待办 proposes unchecked Markdown items from completed replies. Review and
+confirm before adding tasks. 会话笔记 is local to the conversation. The native
+workspace no longer exposes reimbursement or result records. Existing rows
+stay in SQLite. Summary routines now write directly to their run history.
 
-分享 opens team mode. Sign in and choose a workspace if necessary, then
-open 新建团队任务. The result title is prefilled. The body starts empty.
-Use 填入成果正文供编辑 only when desired and review what to send. This
-creates a team issue. Conversation history, references and attachments
-are not automatically included. Review the text for private details.
+## Import and change tools
+
+Open 导入本地会话 in the chat sidebar. Discovery scans JSONL headers under
+~/.codex/sessions and ~/.claude/projects, and opens the session index in
+~/.local/share/opencode/opencode.db read-only. Choose an alternate directory
+or OpenCode database if needed. Search by project name or folder and filter
+by tool or modification date. Click for a local excerpt, check the sessions
+to import and optionally assign a project. Automatic project matching uses
+the working directory. Sessions without a match remain independent.
+
+Codex event messages, Claude user and assistant text, and OpenCode text
+parts are supported. The importer skips tool blocks, does not fetch remote
+files and limits each JSONL file to 128 MiB. Only import trusted sources.
+Local text may contain private material. The importer does not upload it.
+Repeat the import to append new turns. The merge uses tool and session ID,
+then exact question text and its occurrence number. It fills blank answers
+and keeps existing nonempty answers and links. It does not mirror edits,
+deletions or branches. The original tool must still recognize the session ID
+and working directory to resume.
+
+Opt in during import to extract local task profile suggestions. Rules use
+project, tool, model, selected topic keywords, repeated checklist requests
+and unchecked items from recent replies. Open a source conversation from
+its evidence card. Suggested checklist entries require human review. They
+do not create tasks automatically.
+
+Switch the execution tool below the composer. Review the last exchange
+excerpt and edit or clear it. Confirmation starts a new session and places
+the approved text in an unsent draft. The old conversation remains available.
+OpenCode uses run --format json --agent plan with a read-oriented permission
+configuration. Its model IDs are provider/model. Configure the CLI separately.
+The app also checks ~/.opencode/bin and the local Mira OpenCode runtime.
+Claude and OpenCode model menus include IDs from supported local settings
+and previously used models. Availability depends on local authentication.
 
 ## Local analysis
 
 Choose 本机 AI 对话 and use the compose icon at the top of the conversation
-list to start a Codex or Claude Code chat. Collapse individual projects
+list to start a Codex, Claude Code or OpenCode chat. Collapse individual projects
 with the disclosure arrows or hide the list with the sidebar button.
 The ellipsis menu on a thread includes rename, milestone notes and a new
 conversation in the same folder. The model menu is below the input. The adjacent chart icon opens 模型与上下文:
@@ -77,7 +103,7 @@ access and charges apply. Project contents may reach the model provider.
 LocalChats under the application data directory holds one JSON file per
 conversation, separate from personal records and the team API. It stores
 questions, answers, turn state, directory, provider session ID and manual
-milestones. 阶段成果 saves notes locally without submitting them. Send a
+milestones. 会话笔记 saves notes locally without submitting them. Send a
 follow-up in the same chat to resume by explicit ID. The provider must
 still have that session under the same account. Backing up the app alone
 does not preserve the native CLI store. A failed or mismatched resume is
@@ -103,13 +129,13 @@ relationships. Confirmed and inferred entries keep their source labels.
 rules use local time. A manual run counts toward the same one-attempt limit
 per rule per calendar day, including failed runs. Missed runs are eligible
 later that same day. The app does not run after quit. Work summaries snapshot
-current non-automated tasks into a local result. Progress checks create a
+current non-automated tasks in the local execution log. Progress checks create a
 task listing outstanding items. Meeting rules extract unchecked Markdown
 items from pasted notes. Custom reminders create a task with the supplied
 description. Open generated items from the run history to change status.
 
 我的画像 belongs to the current Mac library. Manual entries and confirmations
-take precedence. Optional learning counts nonempty chats by project and
+take precedence. Optional ongoing learning counts nonempty native chats by project and
 engine only. Deleting an inferred field suppresses that field. Clearing
 resets the profile and turns learning off. Profile data, rules, pasted
 notes and run links are stored locally in personal.json. They are never
@@ -129,7 +155,7 @@ private offline payload and signing credentials are outside the repository.
 cd pi-platform/mac
 out=$(mktemp -d "$HOME/PI-build.XXXXXX")
 WORKBENCH_IMAGE=pi-workbench:local bash images.sh "$out"
-bash build.sh "$out" 2.4.3
+bash build.sh "$out" 2.5.0
 ```
 
 The resulting DMG contains an ad hoc signed app and an Applications link.
@@ -154,8 +180,11 @@ Refresh preserves filters and the last successful list on a same-space failure;
 the error and last-read timestamp remain visible. Switching spaces clears the
 old list before requesting the new one. Refresh pauses while editing, viewing
 a task or connection settings; it is polling, not a WebSocket subscription.
-Sign in, select a workspace and request a refresh to read the default
-project and issue pages. Only an explicit save keeps a single offline copy
+The read-only Gantt view uses start and due dates and marks today, overdue
+and completed tasks. A single date appears as a one-day marker. Missing or
+reversed ranges are grouped separately. Filter by project, assignee or
+status and switch to the list. Project and issue pages use the reported
+total and offset. If names cannot be resolved, assignee IDs remain visible. Only an explicit save keeps a single offline copy
 of those records (including descriptions) across restarts. The copy remains
 readable after logout until removed or replaced by the Mac user. Team
 credentials are not stored by the native client. The compatibility window
@@ -168,7 +197,7 @@ choose a workspace. The selection stays local until confirmed. Choose 编辑并�
 confirming. This creates a separate team issue under server access rules.
 Leaving team mode discards the pending selection.
 
-To share one personal task or result, choose it in the team composer. Review the
+To share one personal task, choose it in the team composer. Review the
 title, supply a separate message and select a target project. Confirmation
 creates an independent team issue, without automatically attaching local comments, source notes or files. There is no automatic upload, offline write queue or conflict
 merge. Do not retry an ambiguous submission before checking the server.
@@ -204,6 +233,7 @@ fixture requires a free loopback port 24131, Python 3 and OpenSSL.
 
 ```bash
 bash tests/chat.sh
+bash tests/history.sh
 python3 tests/team_fixture.py
 ```
 
@@ -223,7 +253,7 @@ rerun start.sh and repeat smoke.py with verify. Never use production data.
 To test the team API use a dedicated synthetic fixture from the preceding
 step. Compile the test executable separately. The fixture build accepts
 only the test server on 24131 with its matching TLS certificate. The test
-expects two synthetic workspaces, one pending invitation, read-only rejection in the second workspace and sends three synthetic issues and one comment and writes to the fixture directory.
+expects two synthetic workspaces, one pending invitation, read-only rejection in the second workspace and sends two synthetic issues and one comment and writes to the fixture directory.
 
 ```bash
 swiftc -D TEAM_FIXTURE Library.swift Team.swift LocalChat.swift Model.swift Personal.swift tests/TeamCheck.swift -o "$out/team-test"
@@ -240,9 +270,9 @@ through all seven states; each column scrolls vertically. Project details and
 analysis milestones scroll within their content areas so input controls stay
 inside the window.
 
-`PI_PREVIEW=1 bash build.sh "$out" 2.4.3` creates a separate preview identity.
-Its window is titled `Multica PI 2.4.2 · 离线模拟试用` and it uses
-`~/Library/Application Support/Multica PI 2.4.2 Preview`. Open that app from
+`PI_PREVIEW=1 bash build.sh "$out" 2.5.0` creates a separate preview identity.
+Its window is titled `Multica PI 2.5.0 · 离线模拟试用` and it uses
+`~/Library/Application Support/Multica PI 2.5.0 Preview`. Open that app from
 its build folder to try it alongside the installed client. Do not drag a
 preview over the installed app. The native preview skips Docker assets and DMG creation. It simulates model replies and two teams in memory. Real API calls, CLI launches and legacy tools are disabled. The preview does not import personal data.
 
@@ -256,14 +286,14 @@ runner cannot substitute for this GUI test.
 
 ## Isolated connected trial
 
-`PI_CLIENT_TRIAL=1 bash build.sh "$out" 2.4.3` builds a separate native app with
+`PI_CLIENT_TRIAL=1 bash build.sh "$out" 2.5.0` builds a separate native app with
 real CLI execution and team HTTPS requests. It uses
-`~/Library/Application Support/Multica PI 2.4.2 Connected Trial` and bundle ID
-`org.multicapi.local.connectedtrial242`; it never opens the installed app's
+`~/Library/Application Support/Multica PI 2.5.0 Connected Trial` and bundle ID
+`org.multicapi.local.connectedtrial250`; it never opens the installed app's
 personal library. It has no sample records or model account bundled. Open
 团队空间 → 连接设置 and supply your own trusted server origin, email and password.
-The connected build reuses the 2.4.2 connected trial directory. It starts
-on the team page and tests the default localhost address via GET /api/me
+The connected build starts on the chat page in a separate 2.5.0 library.
+Opening team login tests the default localhost address via GET /api/me
 without credentials. An HTTP 401 confirms reachability only. For other
 origins, click 检测连接 explicitly. Login automatically reads projects and
 recent tasks if the account belongs to exactly one workspace. Multiple
@@ -273,7 +303,7 @@ This mode omits Docker images and the legacy independent-site creation entry.
 Do not combine it with PI_PREVIEW or PI_WEB_DESK. The offline preview remains
 a different app/profile with synthetic replies and teams.
 
-Verification for 2.4.3 uses fake CLI events, a loopback HTTPS fixture and native
+Verification for 2.5.0 uses fake CLI events, a loopback HTTPS fixture and native
 SwiftUI layout snapshots. No real model call, account login, balance lookup,
 research data or team publication is part of those checks. Browser tests do
 not replace the native window checks. Real account interoperability and

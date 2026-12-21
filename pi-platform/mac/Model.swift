@@ -43,7 +43,7 @@ final class Desk: ObservableObject {
         server = (try? String(contentsOf:addressFile,encoding:.utf8)) ?? Team.standard.absoluteString
         chat = LocalChat(directory:directory.appendingPathComponent("LocalChats"),catalog:catalog)
         library = try Library(at:directory)
-        rows = try library.all(Record.self)
+        rows = try library.all(Record.self).filter { $0.kind != .finance && $0.kind != .results }
         if FileManager.default.fileExists(atPath:personalURL.path) {
             personal = try JSONDecoder().decode(Personal.self,from:Data(contentsOf:personalURL))
         }
@@ -85,18 +85,18 @@ final class Desk: ObservableObject {
 
     func collect(_ turn: AnalysisChat.Turn, from item: AnalysisChat, kind: Section,
                  title: String, note: String) throws {
-        guard let project = item.projectID, projects.contains(where:{ $0.id == project }),
+        let project = item.projectID ?? ""
+        guard project.isEmpty || projects.contains(where:{ $0.id == project }),
               turn.state == "已完成", item.turns.contains(where:{ $0.id == turn.id }),
-              kind == .results || kind == .tasks else { throw Problem("请先选择有效项目和已完成的分析。") }
+              kind == .tasks else { throw Problem("请先选择有效项目和已完成的分析。") }
         let name = title.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !rows.contains(where:{ $0.kind == kind && $0.sourceTurn == turn.id &&
-            ($0.title == name || kind == .results) }) else { throw Problem("这项内容已保存，请在项目中查看。") }
+            ($0.title == name) }) else { throw Problem("这项内容已保存，请在项目中查看。") }
         var record = Record(kind,name)
         record.project = project
         record.note = note
         record.sourceChat = item.id
         record.sourceTurn = turn.id
-        if kind == .results { record.state = "其他" }
         try save(record)
     }
 

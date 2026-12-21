@@ -39,6 +39,9 @@ import Foundation
             precondition(desk.search == "preserve" && desk.project == project.id)
             precondition(desk.teamEmail == credentials["email"]!)
             print("PASS refresh retains current space filters and account label")
+            precondition(initial.issues.map(\.owner) == ["Alice","Agent"])
+            precondition(initial.issues[0].due_date == "2026-12-07" && initial.issues[1].finished)
+            print("PASS paging, dates and owner names")
             print("PASS download",initial.projects.count,initial.issues.count)
             let title = "Shared QA " + UUID().uuidString
             try await desk.send(title,note:"Approved text",project:project.id,source:personal)
@@ -57,14 +60,6 @@ import Foundation
             _ = try await api.comment("Team reply",issue:row,space:first)
             let comments = try await api.comments(row,space:first)
             guard comments.first?.content == "Team reply" else { throw Problem("No team reply") }
-            var result = Record(.results,"Private research")
-            result.note = "Private report and draft"
-            try desk.save(result)
-            try await desk.send("Shared QA result",note:"Approved text",project:project.id,source:result)
-            guard desk.rows.first(where:{ $0.id == result.id })?.note == result.note else {
-                throw Problem("Private report changed")
-            }
-            print("PASS explicit edited result")
             desk.pendingText = "Approved text"
             let approved = desk.pendingText!
             try await desk.send("Shared QA chat",note:approved,project:project.id,source:nil)

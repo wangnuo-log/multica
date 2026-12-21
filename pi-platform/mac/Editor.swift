@@ -5,7 +5,6 @@ struct Editor: View {
     @ObservedObject var desk: Desk
     @State var item: Record
     @State private var comment = ""
-    @State private var money = ""
     @State private var error = ""
     @State private var imports: [URL] = []
     @Environment(\.dismiss) var dismiss
@@ -26,12 +25,6 @@ struct Editor: View {
                             Text($0.title).tag($0.id)
                         }
                     }
-                }
-            }
-            if item.kind == .finance {
-                HStack {
-                    TextField("金额（元）",text:$money)
-                    TextField("费用类目",text:$item.category)
                 }
             }
             HStack {
@@ -91,19 +84,11 @@ struct Editor: View {
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("保存到本机",action:save).keyboardShortcut(.defaultAction)
             }
-        }.padding(24).frame(width:530).onAppear { if item.cents > 0 { money = item.amount } }
+        }.padding(24).frame(width:530)
     }
 
     private func save() {
         var result = item
-        if result.kind == .finance {
-            guard money.range(of:#"^[0-9]{1,10}([.][0-9]{1,2})?$"#,options:.regularExpression) != nil,
-                  let value = Decimal(string:money,locale:Locale(identifier:"en_US_POSIX")) else {
-                error = "请输入金额，最多保留两位小数。"
-                return
-            }
-            result.cents = NSDecimalNumber(decimal:value * 100).intValue
-        }
         if !comment.isEmpty { result.comments.append(comment) }
         do {
             for file in imports {

@@ -8,10 +8,10 @@ let qa = CommandLine.arguments.contains("--self-test")
 let site = URL(fileURLWithPath:ProcessInfo.processInfo.environment["PI_LAYOUT_OUTPUT"]!)
 #elseif CLIENT_TRIAL
 let site = fm.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
-    .appendingPathComponent("Multica PI 2.4.2 Connected Trial")
+    .appendingPathComponent("Multica PI 2.5.0 Connected Trial")
 #elseif PREVIEW
 let site = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-    .appendingPathComponent("Multica PI 2.4.2 Preview")
+    .appendingPathComponent("Multica PI 2.5.0 Preview")
 #else
 let site = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
     .appendingPathComponent(qa ? "Multica PI 2.3 QA" : "Multica PI")
@@ -65,9 +65,9 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
         window.center()
         window.isReleasedWhenClosed = false
         #if CLIENT_TRIAL
-        home.title = "Multica PI 2.4.3 · 真实连接版"
+        home.title = "Multica PI 2.5.0 · 真实连接版"
         #elseif PREVIEW
-        home.title = "Multica PI 2.4.2 · 离线模拟试用"
+        home.title = "Multica PI 2.5.0 · 离线模拟试用"
         #else
         home.title = "Multica PI"
         #endif
@@ -84,9 +84,10 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
             let desk = try Desk(directory:site)
             #else
             let desk = try Desk(directory:site,catalog:qa ? [:] : ModelCatalog.read(ModelCatalog.localFile))
+            if !qa { desk.chat.configured = Engine.configuredModels(home:fm.homeDirectoryForCurrentUser) }
             #endif
             #if CLIENT_TRIAL
-            if !qa { desk.switchTo(.team) }
+            if !qa { desk.switchTo(.chat) }
             #endif
             model = desk
             #if PREVIEW || LAYOUT_TEST

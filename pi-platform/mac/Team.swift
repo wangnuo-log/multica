@@ -10,6 +10,16 @@ struct Workspace: Codable, Identifiable {
 struct Remote: Codable, Identifiable {
     let id, title: String
     let description, identifier, status, project_id: String?
+    var start_date, due_date, status_category, status_name, assignee_id, assignee_type, ownerLabel: String?
+
+    var state: String {
+        if let label = status_name, !label.isEmpty { return label }
+        return ["todo":"待办","in_progress":"进行中","in_review":"审核中","done":"已完成","blocked":"阻塞",
+                "cancelled":"已取消","backlog":"待规划"][status ?? ""] ?? status ?? "未设置"
+    }
+    var owner: String { ownerLabel ?? assignee_id ?? "未分配" }
+    var closed: Bool { ["done","completed","cancelled","canceled","已完成","已取消"].contains(status_category ?? status ?? "") }
+    var finished: Bool { ["done","completed","已完成"].contains(status_category ?? status ?? "") }
 }
 struct Snapshot: Codable {
     let space: Workspace
@@ -51,8 +61,10 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
 
 final class Team {
     private struct Auth: Decodable { let token: String }
-    private struct Projects: Decodable { let projects: [Remote] }
-    private struct Issues: Decodable { let issues: [Remote] }
+    private struct Projects: Decodable { let projects: [Remote]; let total: Int? }
+    private struct Issues: Decodable { let issues: [Remote]; let total: Int? }
+    private struct Person: Decodable { let user_id, name: String }
+    private struct Agent: Decodable { let id, name: String }
     private struct Account: Decodable { let id: String }
     private var token = ""
     private(set) var user = ""
@@ -94,11 +106,13 @@ final class Team {
     private var demoIssues = [Remote]()
     #endif
 
-    private func request<T: Decodable>(_ path: String, _ space: String = "", body: [String:String]? = nil) async throws -> T {
+    private func request<T: Decodable>(_ path: String, _ space: String = "", body: [String:String]? = nil, offset: Int = 0) async throws -> T {
         #if PREVIEW || LAYOUT_TEST
         throw Problem("离线试用不连接真实服务。")
         #else
-        var req = URLRequest(url: origin.appendingPathComponent(path))
+        var url = origin.appendingPathComponent(path)
+        if offset > 0 { url.append(queryItems:[URLQueryItem(name:"offset",value:String(offset))]) }
+        var req = URLRequest(url:url)
         if !token.isEmpty { req.setValue("Bearer " + token, forHTTPHeaderField:"Authorization") }
         if !space.isEmpty { req.setValue(space, forHTTPHeaderField:"X-Workspace-ID") }
         if let body = body {
@@ -152,9 +166,39 @@ final class Team {
         let project = Remote(id:space.id,title:"组会资料",description:nil,identifier:nil,status:nil,project_id:nil)
         return Snapshot(space:space,projects:[project],issues:space.id == "lab" ? demoIssues : [],date:Date(),user:user)
         #else
-        let projects: Projects = try await request("api/projects",space.id)
-        let issues: Issues = try await request("api/issues",space.id)
-        return Snapshot(space:space,projects:projects.projects,issues:issues.issues,date:Date(),user:user)
+        var projects = [Remote](), issues = [Remote]()
+        for isTask in [false,true] {
+            var offset = 0
+            var seen = Set<String>()
+            while true {
+                let rows: [Remote], total: Int?
+                if isTask {
+                    let page: Issues = try await request("api/issues",space.id,offset:offset)
+                    rows = page.issues
+                    total = page.total
+                } else {
+                    let page: Projects = try await request("api/projects",space.id,offset:offset)
+                    rows = page.projects
+                    total = page.total
+                }
+                let fresh = rows.filter { seen.insert($0.id).inserted }
+                if isTask { issues += fresh } else { projects += fresh }
+                offset += rows.count
+                if offset >= (total ?? offset) { break }
+                if fresh.isEmpty { throw Problem("团队分页数据不完整，请刷新重试。") }
+            }
+        }
+        var labels = [String:String]()
+        if issues.contains(where:{ $0.assignee_id != nil && $0.assignee_type != "agent" }),
+           let members: [Person] = try? await request("api/workspaces/\(space.id)/members",space.id) {
+            for person in members where !person.name.isEmpty { labels[person.user_id] = person.name }
+        }
+        if issues.contains(where:{ $0.assignee_type == "agent" }),
+           let agents: [Agent] = try? await request("api/agents",space.id) {
+            for agent in agents { labels[agent.id] = agent.name }
+        }
+        for i in issues.indices { issues[i].ownerLabel = issues[i].assignee_id.flatMap { labels[$0] } }
+        return Snapshot(space:space,projects:projects,issues:issues,date:Date(),user:user)
         #endif
     }
 

@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 out=${1:?absolute build directory with images.tar.gz}
-version=${2:-2.4.3}
+version=${2:-2.5.0}
 work=$(mktemp -d "$out/build.XXXXXX")
 echo "$work"
 app="$work/disk/Multica PI.app"
@@ -12,20 +12,20 @@ extras=(NativeChecks.swift)
 bundle=org.multicapi.local.desktop
 if [[ ${PI_PREVIEW:-0} == 1 ]]; then
   extras+=(-D PREVIEW)
-  bundle=org.multicapi.local.preview242
+  bundle=org.multicapi.local.preview250
 fi
 if [[ ${PI_CLIENT_TRIAL:-0} == 1 ]]; then
   [[ ${PI_PREVIEW:-0} != 1 ]]
   [[ ${PI_WEB_DESK:-0} != 1 ]]
   extras+=(-D CLIENT_TRIAL)
-  bundle=org.multicapi.local.connectedtrial242
+  bundle=org.multicapi.local.connectedtrial250
 fi
 if [[ ${PI_WEB_DESK:-0} == 1 ]]; then
   extras=(-D WEB_DESK Checks.swift Assets.swift WebDesk.swift)
   [[ ${PI_PREVIEW:-0} != 1 ]] || extras+=(-D PREVIEW)
   PI_UI_OUT="$res/ui" node ../../node_modules/vite/bin/vite.js build --config renderer/vite.config.mjs
 fi
-swiftc -target x86_64-apple-macos13 main.swift Library.swift Team.swift Model.swift Personal.swift Workspace.swift PersonalView.swift Editor.swift Collaboration.swift LocalChat.swift ChatView.swift Experience.swift Research.swift "${extras[@]}" -o "$app/Contents/MacOS/MulticaPI"
+swiftc -target x86_64-apple-macos13 main.swift Library.swift Team.swift Model.swift Personal.swift Workspace.swift PersonalView.swift Editor.swift Collaboration.swift LocalChat.swift History.swift Schedule.swift ImportView.swift ChatView.swift Experience.swift Research.swift "${extras[@]}" -o "$app/Contents/MacOS/MulticaPI"
 swift icon.swift "$work/App.iconset"
 iconutil -c icns "$work/App.iconset" -o "$res/App.icns"
 if [[ ${PI_PREVIEW:-0} != 1 && ${PI_CLIENT_TRIAL:-0} != 1 ]]; then

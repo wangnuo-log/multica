@@ -8,7 +8,9 @@ import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-issues = []
+issues = [dict(id="scheduled", title="Plan", status="in_progress", assignee_id="u1", assignee_type="user",
+               start_date="2026-12-01", due_date="2026-12-07"),
+          dict(id="unscheduled", title="Later", status="done", assignee_id="a1", assignee_type="agent")]
 invite = "12345678-1111-4444-8888-123456789012"
 spaces = [{"id": "one", "name": "Synthetic"}]
 comments = []
@@ -46,7 +48,7 @@ class Server(BaseHTTPRequestHandler):
                     assert set(payload) == {"title", "description", "project_id"}
                     assert payload["title"].startswith("Shared QA ") and payload["description"] == "Approved text"
                     assert payload["project_id"] == "project"
-                    result = dict(payload, id="task")
+                    result = dict(payload, id="task" if len(issues)==2 else "task"+str(len(issues)))
                     issues.append(result)
                 else:
                     assert self.path == "/api/issues/task/comments" and payload == {"content": "Team reply"}
@@ -58,7 +60,10 @@ class Server(BaseHTTPRequestHandler):
                     "/api/me": {"id": "test"},
                     "/api/workspaces": spaces,
                     "/api/projects": {"projects": [{"id": "project", "title": "Test"}]},
-                    "/api/issues": {"issues": issues},
+                    "/api/issues": {"issues": issues[:1], "total": len(issues)},
+                    "/api/issues?offset=1": {"issues": issues[1:], "total": len(issues)},
+                    "/api/workspaces/one/members": [{"user_id": "u1", "name": "Alice"}],
+                    "/api/agents": [{"id":"a1", "name":"Agent"}],
                     "/api/issues/task/comments": comments,
                 }[self.path]
         self.send_response(200)

@@ -43,7 +43,7 @@ import Foundation
         desk.execute(Routine(action:.meeting),at:now)
         precondition(desk.personal.runs.first?.error != nil)
         desk.execute(Routine(),at:now)
-        precondition(desk.rows.first?.kind == .results)
+        precondition(desk.personal.runs.first?.summary != nil && !desk.rows.contains { $0.kind == .results })
         print("PASS schedule, pause, weekly, manual, history, failure, state, restart and dedup")
         var item = AnalysisChat(engine:.codex,folder:dir,projectID:"A")
         item.turns = [.init(question:"Private")]

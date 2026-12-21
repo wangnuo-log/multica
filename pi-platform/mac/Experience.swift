@@ -151,7 +151,7 @@ struct ModelPanel: View {
                                     Text($0).tag($0)
                                 }
                             }
-                            TextField("模型 ID",text:$choice)
+                            TextField(item.engine == .opencode ? "供应商/模型 ID" : "模型 ID",text:$choice)
                             LabeledContent("当前生效",value:item.model ?? "工具默认")
                             if item.engine == .codex, !chat.catalog.isEmpty {
                                 Text("含本机 Codex 缓存的 \(chat.catalog.count) 个模型，实际权限以调用结果为准。").font(.caption).foregroundColor(muted)
@@ -210,18 +210,25 @@ struct ProfileGraph: View {
     @Binding var selection: UUID?
     private var fields: [String] { Array(Set(traits.map(\.field))).sorted() }
 
+    func point(_ i: Int,center: CGPoint,radius: CGFloat) -> CGPoint {
+        let count = (fields.count + (i.isMultiple(of:2) ? 1 : 0)) / 2
+        let y = center.y + (CGFloat(i/2) - CGFloat(count-1)/2) * 68
+        return CGPoint(x:center.x + (i.isMultiple(of:2) ? -radius : radius),y:y)
+    }
+
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
             Text("我的知识与偏好").font(.headline)
             GeometryReader { geo in
-                let center = CGPoint(x:geo.size.width/2,y:160)
-                let radius = min(geo.size.width*0.32,150)
+                let height = geo.size.height
+                let center = CGPoint(x:geo.size.width/2,y:height/2)
+                let radius = min(geo.size.width*0.31,214)
                 ZStack {
                     Path { path in
                         for i in fields.indices {
-                            let angle = Double(i)*2*Double.pi/Double(max(fields.count,1)) - Double.pi/2
+
                             path.move(to:center)
-                            path.addLine(to:CGPoint(x:center.x+cos(angle)*radius,y:center.y+sin(angle)*112))
+                            path.addLine(to:point(i,center:center,radius:radius))
                         }
                     }.stroke(ink.opacity(0.22),style:StrokeStyle(lineWidth:1.5,dash:[5,4]))
                     VStack(spacing:6) {
@@ -231,7 +238,7 @@ struct ProfileGraph: View {
                         .overlay(Circle().stroke(ink.opacity(0.25))).position(center)
                     ForEach(Array(fields.enumerated()),id:\.offset) { i, field in
                         let group = traits.filter { $0.field == field }
-                        let angle = Double(i)*2*Double.pi/Double(max(fields.count,1)) - Double.pi/2
+
                         Button {
                             selection = group.first?.id
                         } label: {
@@ -242,10 +249,10 @@ struct ProfileGraph: View {
                                 .background(selection.map { id in group.contains { $0.id == id } } == true ? ink.opacity(0.16) : Color.white)
                                 .cornerRadius(12).overlay(RoundedRectangle(cornerRadius:12).stroke(ink.opacity(0.25)))
                         }.buttonStyle(.plain)
-                        .position(x:center.x+cos(angle)*radius,y:center.y+sin(angle)*112)
+                        .position(point(i,center:center,radius:radius))
                     }
                 }
-            }.frame(height:320)
+            }.frame(height:CGFloat(max(3,(fields.count+1)/2))*68)
             Text("点击维度查看依据与修订。连线表示画像归属，不代表推断出的科研关系。")
                 .font(.caption).foregroundColor(muted)
         }.padding(16).background(paper).cornerRadius(14)

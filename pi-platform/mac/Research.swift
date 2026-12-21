@@ -46,8 +46,6 @@ struct ProjectHome: View {
                             }.buttonStyle(.plain).disabled(chat.running && chat.selected != thread.id)
                         }
                         Divider()
-                        records(.results)
-                        Divider()
                         records(.tasks)
                     }.frame(maxWidth:.infinity,alignment:.leading).padding(.trailing,8)
                 }
@@ -100,7 +98,7 @@ struct ProjectHome: View {
                     desk.project = id
                 }.buttonStyle(.plain).foregroundColor(ink)
             }
-            if rows.isEmpty { Text(kind == .results ? "可从分析回复保存成果。" : "可从分析回复提取待办。").foregroundColor(muted) }
+            if rows.isEmpty { Text("可从分析回复提取待办。").foregroundColor(muted) }
             ForEach(rows.prefix(5)) { row in
                 HStack {
                     Button { desk.open(row) } label: {
@@ -108,14 +106,6 @@ struct ProjectHome: View {
                     }.buttonStyle(.plain)
                     Spacer()
                     Text(row.state).foregroundColor(muted)
-                    if kind == .results {
-                        Button("分享…") {
-                            desk.switchTo(.team)
-                            desk.shareSource = row
-                            if desk.online != nil { desk.compose = true }
-                            else { desk.notice = "登录并选择工作区后，点「向团队发任务」核对成果。" }
-                        }.buttonStyle(.plain).foregroundColor(ink).disabled(desk.busy)
-                    }
                     if let id = row.sourceChat, threads.contains(where:{ $0.id == id }) {
                         Button("来源对话") { chat.selected = id; desk.switchTo(.chat) }
                             .buttonStyle(.plain).foregroundColor(ink).disabled(chat.running)
@@ -130,44 +120,34 @@ struct CollectSheet: View {
     @ObservedObject var desk: Desk
     let item: AnalysisChat
     let turn: AnalysisChat.Turn
-    let kind: Section
-    @State private var title = ""
-    @State private var note = ""
     @State private var tasks = [String]()
     @State private var error = ""
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
-            Text(kind == .results ? "保存项目成果" : "确认项目待办").font(.title2.bold())
-            Text(desk.projectNames[item.projectID ?? ""] ?? "").foregroundColor(ink)
-            if kind == .results {
-                TextField("成果名称",text:$title)
-                TextEditor(text:$note).border(Color.gray.opacity(0.25))
-            } else {
-                Text("已提取未勾选的清单项。可编辑或移除，确认后加入任务看板。").foregroundColor(muted)
-                ScrollView {
-                    ForEach(tasks.indices,id:\.self) { index in
-                        HStack {
-                            TextField("待办事项",text:Binding(get:{ tasks.indices.contains(index) ? tasks[index] : "" },
-                                set:{ if tasks.indices.contains(index) { tasks[index] = $0 } }))
-                            Button { tasks.remove(at:index) } label: { Image(systemName:"minus.circle") }
-                                .buttonStyle(.plain).help("移除这条建议")
-                        }
+            Text("确认待办").font(.title2.bold())
+            Text(desk.projectNames[item.projectID ?? ""] ?? "独立会话").foregroundColor(ink)
+            Text("已提取未勾选的清单项。可编辑或移除，确认后加入任务看板。").foregroundColor(muted)
+            ScrollView {
+                ForEach(tasks.indices,id:\.self) { index in
+                    HStack {
+                        TextField("待办事项",text:Binding(get:{ tasks.indices.contains(index) ? tasks[index] : "" },
+                            set:{ if tasks.indices.contains(index) { tasks[index] = $0 } }))
+                        Button { tasks.remove(at:index) } label: { Image(systemName:"minus.circle") }
+                            .buttonStyle(.plain).help("移除这条建议")
                     }
                 }
-                Button("添加一项") { tasks.append("") }
             }
+            Button("添加一项") { tasks.append("") }
             if !error.isEmpty { Text(error).foregroundColor(.red) }
             HStack {
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(kind == .results ? "保存成果" : "确认加入") { save() }
-                    .buttonStyle(.borderedProminent).disabled(kind == .tasks && tasks.isEmpty)
+                Button("确认加入") { save() }
+                    .buttonStyle(.borderedProminent).disabled(tasks.isEmpty)
             }
         }.padding(22).frame(width:540,height:410).onAppear {
-            title = String(turn.question.prefix(56))
-            note = turn.answer
             tasks = turn.suggestions
             if tasks.isEmpty { tasks = [""] }
         }
@@ -175,17 +155,12 @@ struct CollectSheet: View {
 
     func save() {
         do {
-            if kind == .results {
-                try desk.collect(turn,from:item,kind:kind,title:title,note:note)
-                desk.notice = "成果已保存到项目。可在团队空间选择成果并预览发送内容。"
-            } else {
-                try desk.validateTasks(tasks,turn:turn)
-                while let name = tasks.first {
-                    try desk.collect(turn,from:item,kind:kind,title:name,note:"")
-                    tasks.removeFirst()
-                }
-                desk.notice = "已加入项目任务看板"
+            try desk.validateTasks(tasks,turn:turn)
+            while let name = tasks.first {
+                try desk.collect(turn,from:item,kind:.tasks,title:name,note:"")
+                tasks.removeFirst()
             }
+            desk.notice = "已加入任务看板"
             dismiss()
         } catch { self.error = error.localizedDescription }
     }
