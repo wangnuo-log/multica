@@ -147,9 +147,11 @@ func runChecks(_ desk: Desk, in view: NSView) {
             try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
             let fixture = """
             {"type":"session_meta","payload":{"id":"12345678-1111-4444-8888-123456789012","cwd":"/Demo/文献整理"}}
-            {"type":"event_msg","payload":{"type":"user_message","message":"【模拟】整理下周的文献讨论计划"}}
-            {"type":"event_msg","payload":{"type":"agent_message","message":"- [ ] 汇总证据表"}}
+            {"type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","content":[{"type":"text","text":"【模拟】整理下周的文献讨论计划"}]}}}
+            {"type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","content":[{"type":"Text","text":"- [ ] 汇总证据表"}]}}}
             """
+            let blank = String(fixture.split(separator:"\n")[0]).replacingOccurrences(of:"12345678-",with:"22345678-")
+            try blank.write(to:folder.appendingPathComponent("empty.jsonl"),atomically:true,encoding:.utf8)
             try fixture.write(to:folder.appendingPathComponent("sample.jsonl"),atomically:true,encoding:.utf8)
             try await capturePanel(ImportView(desk:desk),"import")
             try await capturePanel(SwitchEngine(chat:desk.chat,engine:.opencode,summary:"【模拟】继续梳理组会材料"),"switch")

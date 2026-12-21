@@ -9,6 +9,39 @@ let ink = Color.blue, muted = Color.gray, paper = Color.white
         let dir = root.appendingPathComponent("personal")
         let desk = try Desk(directory:dir)
         let chat = LocalChat(directory:dir.appendingPathComponent("LocalChats"),path:root.path)
+        let sample = root.appendingPathComponent("new.jsonl")
+        let source = HistorySource(engine:.codex,session:"12345678-1111-4444-8888-123456789013",
+                                   folder:root,file:sample,date:Date())
+        let modern = """
+        {"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"# AGENTS.md instructions for example"}]}}
+        {"type":"event_msg","payload":{"type":"item_completed","item":{"type":"Reasoning","content":[{"type":"Text","text":"private"}]}}}
+        """
+        try modern.write(to:sample,atomically:true,encoding:.utf8)
+        precondition(source.indexed().issue != nil)
+        let pair = """
+        {"type":"event_msg","payload":{"type":"task_started"}}
+        {"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"测试搜索"}]}}
+        {"type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","content":[{"type":"text","text":"测试搜索"}]}}}
+        {"type":"event_msg","payload":{"type":"agent_message","message":"完整回复"}}
+        {"type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","content":[{"type":"Text","text":"完整回复"}]}}}
+        """
+        let fallback = """
+        {"type":"event_msg","payload":{"type":"task_started"}}
+        {"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"仅有原始消息"}]}}
+        {"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"可见"}]}}
+        """
+        try [modern,pair,pair,fallback].joined(separator:"\n").write(to:sample,atomically:true,encoding:.utf8)
+        let indexed = source.indexed()
+        precondition(indexed.title == "测试搜索" && indexed.rounds == 3 && indexed.replies == 3)
+        let history = try indexed.load()
+        precondition(history.turns.map(\.answer) == ["完整回复","完整回复","可见"])
+        let isolated = root.appendingPathComponent("isolated")
+        let client = LocalChat(directory:isolated)
+        for _ in 0..<2 { try client.merge(history,project:nil) }
+        let reopened = LocalChat(directory:isolated)
+        precondition(reopened.chats.count == 1 && reopened.current?.turns.count == 3)
+        precondition(reopened.current?.turns.last?.answer == "可见")
+        print("PASS modern Codex, mirrors, empty, fallback, repeat import and reopen")
         let config = Engine.configuredModels(home:root)
         precondition(config[.claude] == ["test-model"] && config[.opencode] == ["sample/qa"])
         let sources = HistorySource.scan(home:root)

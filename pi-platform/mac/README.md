@@ -1,6 +1,6 @@
 # Multica PI on Intel Macs
 
-Version 2.5.0 starts in the native SwiftUI personal workspace (macOS 13+).
+Version 2.5.1 starts in the native SwiftUI personal workspace (macOS 13+).
 The local library and chat history open without Docker, a Multica login or
 a network. Online model calls still require a configured provider.
 The optional PI_WEB_DESK=1 build retains the bundled React workspace and
@@ -37,12 +37,15 @@ stay in SQLite. Summary routines now write directly to their run history.
 Open 导入本地会话 in the chat sidebar. Discovery scans JSONL headers under
 ~/.codex/sessions and ~/.claude/projects, and opens the session index in
 ~/.local/share/opencode/opencode.db read-only. Choose an alternate directory
-or OpenCode database if needed. Search by project name or folder and filter
+or OpenCode database if needed. The client reads local text to count turns and
+replies. Results show the total found, current matches and importable count.
+Sessions without a readable question are disabled. Click a row for the reason.
+Search by title, project name or folder and filter
 by tool or modification date. Click for a local excerpt, check the sessions
 to import and optionally assign a project. Automatic project matching uses
 the working directory. Sessions without a match remain independent.
 
-Codex event messages, Claude user and assistant text, and OpenCode text
+Codex completed items, legacy events and fallback response messages, Claude user and assistant text, and OpenCode text
 parts are supported. The importer skips tool blocks, does not fetch remote
 files and limits each JSONL file to 128 MiB. Only import trusted sources.
 Local text may contain private material. The importer does not upload it.
@@ -155,7 +158,7 @@ private offline payload and signing credentials are outside the repository.
 cd pi-platform/mac
 out=$(mktemp -d "$HOME/PI-build.XXXXXX")
 WORKBENCH_IMAGE=pi-workbench:local bash images.sh "$out"
-bash build.sh "$out" 2.5.0
+bash build.sh "$out" 2.5.1
 ```
 
 The resulting DMG contains an ad hoc signed app and an Applications link.
@@ -270,9 +273,9 @@ through all seven states; each column scrolls vertically. Project details and
 analysis milestones scroll within their content areas so input controls stay
 inside the window.
 
-`PI_PREVIEW=1 bash build.sh "$out" 2.5.0` creates a separate preview identity.
-Its window is titled `Multica PI 2.5.0 · 离线模拟试用` and it uses
-`~/Library/Application Support/Multica PI 2.5.0 Preview`. Open that app from
+`PI_PREVIEW=1 bash build.sh "$out" 2.5.1` creates a separate preview identity.
+Its window is titled `Multica PI 2.5.1 · 离线模拟试用` and it uses
+`~/Library/Application Support/Multica PI 2.5.1 Preview`. Open that app from
 its build folder to try it alongside the installed client. Do not drag a
 preview over the installed app. The native preview skips Docker assets and DMG creation. It simulates model replies and two teams in memory. Real API calls, CLI launches and legacy tools are disabled. The preview does not import personal data.
 
@@ -286,13 +289,13 @@ runner cannot substitute for this GUI test.
 
 ## Isolated connected trial
 
-`PI_CLIENT_TRIAL=1 bash build.sh "$out" 2.5.0` builds a separate native app with
+`PI_CLIENT_TRIAL=1 bash build.sh "$out" 2.5.1` builds a separate native app with
 real CLI execution and team HTTPS requests. It uses
-`~/Library/Application Support/Multica PI 2.5.0 Connected Trial` and bundle ID
-`org.multicapi.local.connectedtrial250`; it never opens the installed app's
+`~/Library/Application Support/Multica PI 2.5.1 Connected Trial` and bundle ID
+`org.multicapi.local.connectedtrial251`; it never opens the installed app's
 personal library. It has no sample records or model account bundled. Open
 团队空间 → 连接设置 and supply your own trusted server origin, email and password.
-The connected build starts on the chat page in a separate 2.5.0 library.
+The connected build starts on the chat page in a separate 2.5.1 library.
 Opening team login tests the default localhost address via GET /api/me
 without credentials. An HTTP 401 confirms reachability only. For other
 origins, click 检测连接 explicitly. Login automatically reads projects and

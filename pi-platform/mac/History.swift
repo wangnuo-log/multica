@@ -1,12 +1,46 @@
 import Foundation
 import SQLite3
 
+private extension Data {
+    // Avoid iterating large tool outputs byte by byte in Swift.
+    func lines() -> AnySequence<Data> {
+        AnySequence {
+            var cursor = self.startIndex
+            let newline = Data([10])
+            return AnyIterator<Data> {
+                guard cursor < self.endIndex else { return nil }
+                let end = self.range(of:newline,in:cursor..<self.endIndex)?.lowerBound ?? self.endIndex
+                defer { cursor = end + 1 }
+                return self[cursor..<end]
+            }
+        }
+    }
+}
+
 struct HistorySource: Identifiable {
     let engine: Engine
     let session: String
     let folder, file: URL
     let date: Date
     var id: String { engine.rawValue + "/" + session }
+
+    var title = ""
+    var rounds = 0
+    var replies = 0
+    var issue: String?
+
+    func indexed() -> Self {
+        var copy = self
+        do {
+            let chat = try load()
+            copy.title = String(chat.title.split(whereSeparator: { $0.isWhitespace }).joined(separator:" ").prefix(60))
+            copy.rounds = chat.turns.count
+            copy.replies = chat.turns.filter { !$0.answer.isEmpty }.count
+        } catch {
+            copy.issue = error.localizedDescription
+        }
+        return copy
+    }
 
     static func scan(home: URL, custom: URL? = nil) -> [HistorySource] {
         let fm = FileManager.default
@@ -30,7 +64,7 @@ struct HistorySource: Identifiable {
                       let handle = try? FileHandle(forReadingFrom:file) else { continue }
                 defer { try? handle.close() }
                 guard let data = try? handle.read(upToCount:2*1024*1024) else { continue }
-                for line in data.split(separator:10).prefix(100) {
+                for line in data.lines().prefix(100) {
                     guard let obj = try? JSONSerialization.jsonObject(with:line) as? [String:Any] else { continue }
                     let codex = obj["type"] as? String == "session_meta"
                     let meta = codex ? obj["payload"] as? [String:Any] : obj
@@ -55,21 +89,87 @@ struct HistorySource: Identifiable {
             let size = try file.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
             guard size <= 128*1024*1024 else { throw Problem("单个会话超过 128 MB，未导入。") }
             let data = try Data(contentsOf:file,options:.mappedIfSafe)
-            for line in data.split(separator:10) {
+            var codex = CodexMessages()
+            for line in data.lines() {
                 if Task.isCancelled { throw CancellationError() }
                 autoreleasepool {
                     if let obj = try? JSONSerialization.jsonObject(with:line) as? [String:Any] {
-                        log.read(obj,engine:engine,session:session)
+                        if engine == .codex { codex.read(obj, into:&log) }
+                        else { log.readClaude(obj,session:session) }
                     }
                 }
             }
+            codex.flush(into:&log)
         }
         guard !log.turns.isEmpty else { throw Problem("没有可导入的用户对话。") }
+        for i in log.turns.indices where log.turns[i].date == .distantPast {
+            log.turns[i].date = date
+        }
         var result = AnalysisChat(engine:engine,folder:folder,session:session,turns:log.turns)
         result.updated = date
         result.model = log.model.flatMap { Engine.validModel($0) ? $0 : nil }
         result.imported = true
         return result
+    }
+}
+
+// A rollout can mirror a single message in three event streams. Pick one
+// stream per role per task, retaining intentional repeats within that stream.
+private struct CodexMessages {
+    private struct Entry {
+        let rank: Int
+        let user: Bool
+        let text: String
+        let stamp: String
+    }
+    private var entries = [Entry]()
+
+    mutating func flush(into log: inout HistoryLog) {
+        let userRank = entries.filter(\.user).map(\.rank).max()
+        let replyRank = entries.filter { !$0.user }.map(\.rank).max()
+        for entry in entries where entry.rank == (entry.user ? userRank : replyRank) {
+            log.add(entry.user,entry.text,log.date(entry.stamp))
+        }
+        entries.removeAll(keepingCapacity:true)
+    }
+
+    mutating func read(_ row: [String:Any], into log: inout HistoryLog) {
+        guard let type = row["type"] as? String, let payload = row["payload"] as? [String:Any] else { return }
+        if type == "turn_context" { log.model = payload["model"] as? String }
+        guard let kind = payload["type"] as? String else { return }
+        let stamp = row["timestamp"] as? String ?? ""
+        let user: Bool, rank: Int, text: String
+        if type == "event_msg" {
+            switch kind {
+            case "task_started": flush(into:&log); return
+            case "user_message","agent_message":
+                user = kind == "user_message"
+                rank = 2
+                text = payload["message"] as? String ?? ""
+            case "item_completed":
+                guard let item = payload["item"] as? [String:Any], let role = item["type"] as? String,
+                      ["UserMessage","AgentMessage"].contains(role) else { return }
+                user = role == "UserMessage"
+                rank = 3
+                text = Self.content(item,kind:user ? "text" : "Text")
+            default: return
+            }
+        } else if type == "response_item", kind == "message",
+                  let role = payload["role"] as? String, ["user","assistant"].contains(role) {
+            user = role == "user"
+            rank = 1
+            text = Self.content(payload,kind:user ? "input_text" : "output_text")
+            if user && ["# AGENTS.md instructions","<environment_context>","<user_instructions>","<turn_aborted>","<subagent_notification>","<skill>"].contains(where:text.hasPrefix) { return }
+        } else { return }
+        if !text.isEmpty { entries.append(Entry(rank:rank,user:user,text:text,stamp:stamp)) }
+    }
+
+    static func content(_ item: [String:Any],kind: String) -> String {
+        let blocks = item["content"] as? [[String:Any]] ?? []
+        return blocks.compactMap { block -> String? in
+            guard (block["type"] as? String)?.lowercased() == kind.lowercased() else { return nil }
+            return block["text"] as? String
+        }.joined(separator:"\n").trimmingCharacters(in:.whitespacesAndNewlines)
     }
 }
 
@@ -99,26 +199,21 @@ struct HistoryLog {
         }
     }
 
-    mutating func read(_ row: [String:Any],engine: Engine,session: String) {
+    func date(_ stamp: String) -> Date {
+        formatter.date(from:stamp) ?? ISO8601DateFormatter().date(from:stamp) ?? .distantPast
+    }
+
+    mutating func readClaude(_ row: [String:Any],session: String) {
         guard let type = row["type"] as? String else { return }
-        let stamp = row["timestamp"] as? String ?? ""
-        let date = formatter.date(from:stamp) ?? ISO8601DateFormatter().date(from:stamp) ?? .distantPast
-        if engine == .codex {
-            guard let payload = row["payload"] as? [String:Any] else { return }
-            if type == "turn_context" { model = payload["model"] as? String }
-            guard type == "event_msg", let role = payload["type"] as? String,
-                  ["user_message","agent_message"].contains(role), let text = payload["message"] as? String else { return }
-            add(role == "user_message",text,date)
-        } else {
-            guard row["sessionId"] as? String == session, row["isSidechain"] as? Bool != true,
-                  row["isMeta"] as? Bool != true, ["user","assistant"].contains(type),
-                  let message = row["message"] as? [String:Any] else { return }
-            if let actual = message["model"] as? String { model = actual }
-            let blocks = message["content"] as? [[String:Any]] ?? []
-            let text = message["content"] as? String ?? blocks.filter { $0["type"] as? String == "text" }
-                .compactMap { $0["text"] as? String }.joined(separator:"\n")
-            add(type == "user",text,date)
-        }
+        let date = date(row["timestamp"] as? String ?? "")
+        guard row["sessionId"] as? String == session, row["isSidechain"] as? Bool != true,
+              row["isMeta"] as? Bool != true, ["user","assistant"].contains(type),
+              let message = row["message"] as? [String:Any] else { return }
+        if let actual = message["model"] as? String { model = actual }
+        let blocks = message["content"] as? [[String:Any]] ?? []
+        let text = message["content"] as? String ?? blocks.filter { $0["type"] as? String == "text" }
+            .compactMap { $0["text"] as? String }.joined(separator:"\n")
+        add(type == "user",text,date)
     }
 }
 
