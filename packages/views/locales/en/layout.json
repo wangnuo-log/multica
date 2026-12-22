@@ -1,4 +1,23 @@
 {
+  "meeting": {
+    "create": "New meeting",
+    "edit": "Edit meeting",
+    "zone": "All times are in Beijing time (UTC+8).",
+    "title": "Title",
+    "kind": "Type",
+    "personal": "Personal",
+    "team": "Team",
+    "project": "Project",
+    "people": "Participants",
+    "date": "Date",
+    "start": "Start",
+    "end": "End",
+    "location": "Location",
+    "invalid": "Check the title, times and participants.",
+    "error": "Save failed. Check access or reopen to load the latest version.",
+    "cancel": "Cancel",
+    "save": "Save"
+  },
   "agenda": {
     "week": "Meetings · Next 7 days (UTC+8)",
     "no_meetings": "No meetings scheduled",

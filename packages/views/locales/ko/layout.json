@@ -1,4 +1,23 @@
 {
+  "meeting": {
+    "create": "회의 등록",
+    "edit": "회의 편집",
+    "zone": "베이징 시간(UTC+8) 기준입니다.",
+    "title": "회의 이름",
+    "kind": "유형",
+    "personal": "개인",
+    "team": "팀",
+    "project": "프로젝트",
+    "people": "참석자",
+    "date": "날짜",
+    "start": "시작",
+    "end": "종료",
+    "location": "장소",
+    "invalid": "이름, 시간 및 참석자를 확인하세요.",
+    "error": "저장하지 못했습니다. 권한을 확인하거나 최신 버전을 다시 여세요.",
+    "cancel": "취소",
+    "save": "저장"
+  },
   "agenda": {
     "week": "향후 7일 회의 (UTC+8)",
     "no_meetings": "예정된 회의 없음",

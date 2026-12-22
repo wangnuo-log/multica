@@ -1,4 +1,23 @@
 {
+  "meeting": {
+    "create": "Nouvelle réunion",
+    "edit": "Modifier la réunion",
+    "zone": "Heure de Pékin (UTC+8).",
+    "title": "Titre",
+    "kind": "Type",
+    "personal": "Personnelle",
+    "team": "Équipe",
+    "project": "Projet",
+    "people": "Participants",
+    "date": "Date",
+    "start": "Début",
+    "end": "Fin",
+    "location": "Lieu",
+    "invalid": "Vérifiez le titre, les horaires et les participants.",
+    "error": "Échec. Vérifiez vos droits ou rouvrez la dernière version.",
+    "cancel": "Annuler",
+    "save": "Enregistrer"
+  },
   "agenda": {
     "week": "Réunions sur 7 jours (UTC+8)",
     "no_meetings": "Aucune réunion prévue",

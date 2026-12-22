@@ -1,4 +1,23 @@
 {
+  "meeting": {
+    "create": "登記會議",
+    "edit": "編輯會議",
+    "zone": "時間均為北京時間（UTC+8）。",
+    "title": "會議名稱",
+    "kind": "會議類型",
+    "personal": "個人會議",
+    "team": "組會",
+    "project": "課題會議",
+    "people": "參會人",
+    "date": "日期",
+    "start": "開始時間",
+    "end": "結束時間",
+    "location": "地點",
+    "invalid": "請檢查會議名稱、時間和參會人。",
+    "error": "儲存失敗，請檢查權限或重新開啟以取得最新版本。",
+    "cancel": "取消",
+    "save": "儲存"
+  },
   "agenda": {
     "week": "未來七天會議（北京時間）",
     "no_meetings": "暫無會議安排",

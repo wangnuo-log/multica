@@ -1,4 +1,23 @@
 {
+  "meeting": {
+    "create": "会議を登録",
+    "edit": "会議を編集",
+    "zone": "北京時間（UTC+8）です。",
+    "title": "会議名",
+    "kind": "種類",
+    "personal": "個人",
+    "team": "チーム",
+    "project": "プロジェクト",
+    "people": "参加者",
+    "date": "日付",
+    "start": "開始",
+    "end": "終了",
+    "location": "場所",
+    "invalid": "会議名、時刻、参加者を確認してください。",
+    "error": "保存できません。権限を確認するか、最新版を開いてください。",
+    "cancel": "キャンセル",
+    "save": "保存"
+  },
   "agenda": {
     "week": "今後7日間の会議（UTC+8）",
     "no_meetings": "会議の予定はありません",

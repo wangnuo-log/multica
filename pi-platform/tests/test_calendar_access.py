@@ -90,7 +90,11 @@ class CalendarAccessTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual({m["title"] for m in data["meetings"]}, {"mine", "visible", "invited"})
         for meeting in data["meetings"]:
-            self.assertEqual(set(meeting), {"id", "title", "day", "start", "end"})
+            keys = {"id", "title", "day", "start", "end"}
+            if meeting["title"] == "mine":
+                keys.add("edit")
+                self.assertEqual(set(meeting["edit"]), {"revision", "kind", "location", "project_id"})
+            self.assertEqual(set(meeting), keys)
 
     def test_list_does_not_change_write_or_token_guards(self):
         with patch.object(serve_dashboard.INTERNAL_HTTP, "open") as api:
@@ -101,3 +105,78 @@ class CalendarAccessTests(unittest.TestCase):
                 self.handler._calendar_route("GET", personal_calendar.API, True)
                 self.assertEqual(self.handler._json.call_args.args[0], 403)
             api.assert_not_called()
+
+    def test_schedule_edit_preserves_private_details_and_rejects_stale_changes(self):
+        root = self.handler.knowledge_dir
+        other = str(uuid.uuid4())
+        task = str(uuid.uuid4())
+        day = personal_calendar.today()
+        payload = dict(id=str(uuid.uuid4()), day=day.isoformat(), title="Original",
+                       start="09:00", kind="team", participants=[other],
+                       minutes="Notes", agenda="Agenda", tasks=task, url="https://example.invalid/")
+        personal_calendar.register_meeting(root, self.ws, self.user, payload, {other: "Member"},
+                                           api_get=lambda _: {"id": task, "workspace_id": self.ws})
+        change = dict(id=payload["id"], day=payload["day"], start="10:00", end="11:00",
+                      location="Room", title="Updated", kind="team", revision="1")
+
+        def edit(user, **patch):
+            return personal_calendar.register_meeting(root, self.ws, user, {**change, **patch},
+                                                       schedule_only=True)
+
+        with self.assertRaises(PermissionError):
+            edit(other)
+        with self.assertRaises(PermissionError):
+            edit(self.user, kind="personal")
+        edit(self.user)
+        edit(self.user)
+        with self.assertRaises(personal_calendar.CalendarError):
+            edit(self.user, title="Stale")
+        rows = personal_calendar.list_meetings(root, self.ws, other, day, day)
+        self.assertEqual(len(rows), 1)
+        record = rows[0]
+        for name in ("minutes", "agenda", "participants", "url"):
+            self.assertEqual(record[name], payload[name])
+        self.assertEqual(record["task_ids"], [task])
+        self.assertEqual(record["revision"], 2)
+        self.assertEqual(record["title"], "Updated")
+        self.assertEqual(record["location"], "Room")
+
+    def test_workbench_create_is_scoped_and_idempotent(self):
+        from email.message import Message
+        body = json.dumps(dict(id=str(uuid.uuid4()), title="Review", start="09:00",
+                               day=personal_calendar.today().isoformat())).encode()
+        headers = self.handler.headers = Message()
+        headers["Content-Type"] = "application/json"
+        headers["Content-Length"] = str(len(body))
+        headers["Cookie"] = "session=fixture"
+        headers["X-Requested-With"] = "pi-calendar"
+        headers["X-Workspace-ID"] = self.ws
+        roster = [{"user_id": self.user, "workspace_id": self.ws, "role": "member"}]
+
+        def post():
+            self.handler.rfile = io.BytesIO(body)
+            responses = [{"id": self.user}, {"id": self.ws}, roster]
+            with patch.object(serve_dashboard.INTERNAL_HTTP, "open",
+                              side_effect=[io.BytesIO(json.dumps(r).encode()) for r in responses]):
+                self.handler._calendar_route("POST", personal_calendar.SCHEDULE_API, True)
+            return self.handler._json.call_args.args[0]
+
+        self.assertEqual(post(), 403)
+        headers["X-Calendar-Member"] = self.user
+        self.assertEqual(post(), 200)
+        self.assertEqual(post(), 200)
+        day = personal_calendar.today()
+        self.assertEqual(len(personal_calendar.list_meetings(
+            self.handler.knowledge_dir, self.ws, self.user, day, day)), 1)
+
+    def test_project_edit_requires_current_project_access(self):
+        root = self.handler.knowledge_dir
+        project = str(uuid.uuid4())
+        payload = dict(id=str(uuid.uuid4()), day=personal_calendar.today().isoformat(),
+                       title="Research", start="13:00", project_id=project, kind="project")
+        personal_calendar.register_meeting(root, self.ws, self.user, payload, projects={project: {}},
+                                           schedule_only=True)
+        with self.assertRaises(PermissionError):
+            personal_calendar.register_meeting(root, self.ws, self.user,
+                                               dict(payload, revision="1", title="Changed"),
+                                               projects={}, schedule_only=True)

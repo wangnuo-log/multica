@@ -322,7 +322,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             except (OSError, ValueError):
                 return self._fail(503, "暂时无法读取项目进度。")
             url_path = project_schedule.PAGE
-        if (url_path in (personal_calendar.PAGE, personal_calendar.API)
+        if (url_path in (personal_calendar.PAGE, personal_calendar.API, personal_calendar.SCHEDULE_API)
                 or url_path in project_schedule.ROUTES or url_path in chat_archive.ROUTES):
             return self._calendar_route(method, url_path, with_body)
         if method in ("GET", "HEAD") and (
@@ -627,7 +627,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def _calendar_route(self, method, path, with_body):
         chat = path in chat_archive.ROUTES
         meeting_list = path == personal_calendar.API and method == "GET"
-        meeting_write = path == personal_calendar.API and not meeting_list
+        schedule_write = path == personal_calendar.SCHEDULE_API
+        meeting_write = schedule_write or (path == personal_calendar.API and not meeting_list)
         schedule = path in project_schedule.ROUTES
         feature = "项目排期" if schedule else "个人日历"
         if chat:
@@ -679,17 +680,20 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return self._schedule_route(path, api_get, workspace, user_id, with_body, members)
 
         try:
-            if meeting_list:
+            if meeting_list or schedule_write:
                 if (self.headers.get("X-Workspace-ID") != workspace_id
                         or self.headers.get("X-Calendar-Member") != user_id):
                     return self._json(403, {"error": "账号或工作区不匹配。"})
+            if meeting_list:
                 start = personal_calendar.today()
                 projects = personal_calendar.load_projects(api_get, workspace_id)
                 rows = personal_calendar.list_meetings(
                     self.knowledge_dir, workspace_id, user_id, start,
                     start + dt.timedelta(days=6), projects)
                 return self._json(200, {"meetings": [
-                    {key: row[key] for key in ("id", "title", "day", "start", "end")}
+                    dict(id=row["id"], title=row["title"], day=row["day"], start=row["start"],
+                         end=row["end"], **({"edit": {key: row[key] for key in
+                             ("revision", "location", "kind", "project_id")}} if row["user"] == user_id else {}))
                     for row in rows
                 ]})
             if meeting_write:
@@ -709,10 +713,16 @@ class DashboardHandler(BaseHTTPRequestHandler):
                         raise ValueError
                 except ValueError:
                     return self._json(400, {"error": "登记内容不是有效的 JSON 对象。"})
+                if schedule_write:
+                    allowed = {"id", "revision", "title", "day", "start", "end", "location",
+                               "kind", "project_id", "participants"}
+                    if set(payload) - allowed:
+                        return self._json(400, {"error": "日程字段无效。"})
                 projects = (personal_calendar.load_projects(api_get, workspace_id)
                             if payload.get("kind") == "project" else {})
                 result = personal_calendar.register_meeting(
-                    self.knowledge_dir, workspace_id, user_id, payload, members, projects, api_get)
+                    self.knowledge_dir, workspace_id, user_id, payload, members, projects, api_get,
+                    schedule_only=schedule_write)
                 return self._json(200, result)
 
             query = parse_qs(urlparse(self.path).query)

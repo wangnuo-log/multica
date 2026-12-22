@@ -18,6 +18,7 @@ import workbench
 
 PAGE = "/docs/calendar"
 API = "/docs/api/calendar/meetings"
+SCHEDULE_API = "/docs/api/calendar/schedule"
 WORKSPACE_TZ = timezone(timedelta(hours=8))
 VIEWS = {"all": "全部", "deadlines": "任务截止", "meetings": "会议"}
 MEETING_TYPES = {"personal": "个人会议", "team": "组会", "project": "课题会议"}
@@ -151,7 +152,8 @@ def list_meetings(root, workspace, user, start, end, projects=None):
         return visible
 
 
-def register_meeting(root, workspace, user, payload, members=None, projects=None, api_get=None):
+def register_meeting(root, workspace, user, payload, members=None, projects=None, api_get=None,
+                     *, schedule_only=False):
     fields = {}
     for key, limit in {**BASE_FIELDS, **DETAIL_FIELDS}.items():
         value = payload.get(key, "")
@@ -191,7 +193,7 @@ def register_meeting(root, workspace, user, payload, members=None, projects=None
     participants = list(dict.fromkeys(clean_id(uid, "参会人编号无效。") for uid in participants))
     if any(uid not in (members or {}) for uid in participants):
         raise CalendarError("请选择当前工作区的参会人。")
-    if kind == "team" and not set(participants) - {user}:
+    if kind == "team" and not (schedule_only and payload.get("revision")) and not set(participants) - {user}:
         raise CalendarError("请为组会至少选择一位参会人。")
     if kind == "personal":
         participants = []
@@ -244,6 +246,12 @@ def register_meeting(root, workspace, user, payload, members=None, projects=None
         if existing and "tasks" not in payload:
             content["task_ids"] = existing["task_ids"]
         details = json.dumps(content, ensure_ascii=False)
+        if schedule_only and revision and existing:
+            if (kind, project_id) != (existing["kind"], existing["project_id"]):
+                raise PermissionError("会议范围已变化。")
+            # Retain all fields outside the schedule, including unknown detail keys.
+            values = values[:-1] + (saved["url"],)
+            details = saved["details"]
         if saved is None:
             if revision or matching:
                 raise PermissionError("当前账号无法保存这场会议。")

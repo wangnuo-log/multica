@@ -1,4 +1,23 @@
 {
+  "meeting": {
+    "create": "登记会议",
+    "edit": "编辑会议",
+    "zone": "时间均为北京时间（UTC+8）。",
+    "title": "会议名称",
+    "kind": "会议类型",
+    "personal": "个人会议",
+    "team": "组会",
+    "project": "课题会议",
+    "people": "参会人",
+    "date": "日期",
+    "start": "开始时间",
+    "end": "结束时间",
+    "location": "地点",
+    "invalid": "请检查会议名称、起止时间和参会人。",
+    "error": "保存失败，请检查权限或重新打开以获取最新版本。",
+    "cancel": "取消",
+    "save": "保存"
+  },
   "agenda": {
     "week": "未来七天会议（北京时间）",
     "no_meetings": "暂无会议安排",

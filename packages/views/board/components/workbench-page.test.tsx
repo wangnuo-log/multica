@@ -1,11 +1,11 @@
-import { act } from "@testing-library/react";
+import { act, fireEvent, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { WorkspaceSlugProvider } from "@multica/core/paths";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { renderWithI18n } from "../../test/i18n";
 import { WorkbenchPage } from "./workbench-page";
 
-const api = vi.hoisted(() => ({ listIssues: vi.fn(), listProjects: vi.fn() }));
+const api = vi.hoisted(() => ({ listIssues: vi.fn(), listProjects: vi.fn(), listMembers: vi.fn() }));
 vi.mock("@multica/core/api", () => ({ api, ApiError: Error }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));
 vi.mock("@multica/core/auth", () => ({
@@ -129,4 +129,83 @@ it("keeps tasks available when meeting access fails", async () => {
   expect(await view.findByText("Could not load meetings")).toBeVisible();
   expect(view.getByText("No open issues")).toBeVisible();
   expect(view.queryByText("No meetings scheduled")).toBeNull();
+});
+
+it("retains the edited schedule and revision after a failed save", async () => {
+  api.listIssues.mockResolvedValue({ total: 0, issues: [] });
+  api.listProjects.mockResolvedValue({ projects: [] });
+  const item = { id: "a", title: "Review", day: "2026-12-22", start: "10:00", end: "",
+    edit: { revision: 3, kind: "team", location: "Office", project_id: "" } };
+  const request = vi.mocked(fetch).mockImplementation(async (_, options) =>
+    options?.method === "POST" ? new Response(null, { status: 400 }) :
+      Response.json({ meetings: [item, { ...item, id: "b", edit: undefined }] }));
+  const view = mount();
+  fireEvent.click(await view.findByRole("button", { name: "Edit meeting" }));
+  const title = await view.findByLabelText("Title");
+  fireEvent.change(title, { target: { value: "Updated" } });
+  fireEvent.click(view.getByRole("button", { name: "Save" }));
+  expect(await view.findByRole("alert")).toHaveTextContent("Save failed");
+  expect(title).toHaveValue("Updated");
+  const [path, options] = request.mock.calls.find(([, init]) => init?.method === "POST")!;
+  expect(path).toBe("/docs/api/calendar/schedule");
+  expect(JSON.parse(String(options?.body))).toMatchObject({
+    id: "a", revision: "3", kind: "team", location: "Office", title: "Updated",
+  });
+});
+
+it("creates a personal meeting once and reloads the list", async () => {
+  api.listIssues.mockResolvedValue({ total: 0, issues: [] });
+  api.listProjects.mockResolvedValue({ projects: [] });
+  const posts: string[] = [];
+  vi.mocked(fetch).mockImplementation(async (_, options) => {
+    if (options?.method === "POST") {
+      const body = JSON.parse(String(options.body));
+      posts.push(body.id);
+      return Response.json({ id: body.id, day: body.day });
+    }
+    return Response.json({ meetings: posts.map((id) => ({
+      id, title: "New review", day: "2026-12-22", start: "11:00", end: "",
+    })) });
+  });
+  const view = mount();
+  fireEvent.click(await view.findByRole("button", { name: "New meeting" }));
+  fireEvent.change(await view.findByLabelText("Title"), { target: { value: "New review" } });
+  fireEvent.change(view.getByLabelText("Start"), { target: { value: "11:00" } });
+  fireEvent.click(view.getByRole("button", { name: "Save" }));
+  expect(await view.findByText("New review")).toBeVisible();
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+  expect(posts).toHaveLength(1);
+});
+
+it.each(["team", "project"])("registers a scoped %s meeting", async (kind) => {
+  api.listIssues.mockResolvedValue({ total: 0, issues: [] });
+  api.listProjects.mockResolvedValue({ projects: [
+    { workspace_id: "ws", id: "p", title: "Study", issue_count: 0, done_count: 0 },
+    { workspace_id: "ws", id: "q", title: "Hidden", archived_at: "yesterday" },
+  ] });
+  api.listMembers.mockResolvedValue([
+    { workspace_id: "ws", user_id: "m", name: "Student", role: "member" },
+    { workspace_id: "other", user_id: "n", name: "Hidden", role: "member" },
+  ]);
+  const request = vi.mocked(fetch).mockImplementation(async (_, options) =>
+    options?.method === "POST" ? Response.json({ id: JSON.parse(String(options.body)).id }) :
+      Response.json({ meetings: [] }));
+  const view = mount();
+  fireEvent.click(await view.findByRole("button", { name: "New meeting" }));
+  fireEvent.change(await view.findByLabelText("Title"), { target: { value: "Review" } });
+  fireEvent.change(view.getByLabelText("Start"), { target: { value: "11:00" } });
+  fireEvent.change(view.getByRole("combobox"), { target: { value: kind } });
+  if (kind === "team") {
+    fireEvent.click(await view.findByLabelText("Student"));
+  } else {
+    fireEvent.change((await view.findByRole("option", { name: "Study" })).parentElement!,
+      { target: { value: "p" } });
+  }
+  expect(view.queryByText("Hidden")).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+  const [, options] = request.mock.calls.find(([, init]) => init?.method === "POST")!;
+  expect(JSON.parse(String(options?.body))).toMatchObject({
+    kind, participants: kind === "team" ? ["m"] : [], project_id: kind === "project" ? "p" : "",
+  });
 });
