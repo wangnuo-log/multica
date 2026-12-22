@@ -263,16 +263,37 @@ password as JSON. From the installed Contents/Resources directory, run
 the absolute check path and seed, stop only that fixture's containers,
 rerun start.sh and repeat smoke.py with verify. Never use production data.
 
-To test the team API use a dedicated synthetic fixture from the preceding
-step. Compile the test executable separately. The fixture build accepts
-only the test server on 24131 with its matching TLS certificate. The test
-expects two synthetic workspaces, one pending invitation, read-only rejection in the second workspace and sends two synthetic issues and one comment and writes to the fixture directory.
+## Dispatch and personal tasks
+
+In a local conversation, use 起草派发任务 to prepare an editable request.
+Sending that request uses the selected local harness. Select only the messages
+to share in 联合发布. Review the destination and all fields before confirming.
+The client requires a goal, acceptance criteria, output, authority limits,
+a workspace recipient and an ordered date range. Assignment can immediately
+trigger platform automation. Describing limits cannot grant or enforce access.
+A platform agent must be configured to ask questions in task comments,
+wait for answers and return results on that issue.
+
+团队空间 → 我的任务 shows the connected account's assignments. Reports and
+extension requests are comments. Optional review mentions an agent and the
+separate review checkbox requests a status update. The platform decides
+whether each operation is permitted. A request for more time does not change
+the deadline. In-app reminders use local calendar dates and the active
+workspace snapshot while the client runs. Enable refresh for updated tasks.
+Local student.json stores account-scoped task titles, reminder state,
+report text and receipts. Retry matching covers the same open dispatch
+draft and identical reports in the same local scope, without a distributed
+lock across clients.
+
+Run the standalone state check and the loopback-only HTTPS fixture with
+synthetic credentials and simulated assignment notifications and agent
+responses. Keep port 24131 free. These checks do not require a live server.
 
 ```bash
-swiftc -D TEAM_FIXTURE Library.swift Team.swift LocalChat.swift Model.swift Personal.swift tests/TeamCheck.swift -o "$out/team-test"
-"$out/team-test" "$check"
-# Stop the synthetic server before exercising the cached copy.
-"$out/team-test" "$check" offline
+out=$(mktemp -d)
+swiftc -D STUDENT_STATE_ONLY StudentTasks.swift tests/StudentTasksCheck.swift -o "$out/student"
+"$out/student"
+python3 tests/team_fixture.py
 ```
 
 ## Window layout and isolated preview

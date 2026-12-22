@@ -23,6 +23,7 @@ final class Desk: ObservableObject {
     @Published var day = Date()
     @Published var error = ""
     @Published var notice = ""
+    @Published var studentNotice = ""
     @Published var busy = false
     @Published var spaces = [Workspace]()
     @Published var online: Snapshot?
@@ -124,6 +125,7 @@ final class Desk: ObservableObject {
         }
         let result = try await api.download(space)
         guard self.api === api else { throw Problem("登录状态已变化。") }
+        if !sameSpace { studentNotice = "" }
         online = result
         if !refreshing || !sameSpace { project = "" }
         notice = "已获取团队项目和最近任务"
@@ -136,7 +138,7 @@ final class Desk: ObservableObject {
         notice = "已保存只读副本"
     }
 
-    func send(_ title: String, note: String, project: String, source: Record?) async throws {
+    func send(_ title: String, note: String, project: String, source: Record?, assignment: Assignment? = nil) async throws {
         guard let current = online, let api = api, pane == .team else { throw Problem("请先连接团队。") }
         guard spaces.contains(where:{ $0.id == current.space.id }), current.user == api.user,
               project.isEmpty || current.projects.contains(where:{ $0.id == project }) else {
@@ -146,9 +148,10 @@ final class Desk: ObservableObject {
         if let source = source, rows.first(where: { $0.id == source.id })?.sent[key] != nil {
             throw Problem("这条记录已发送到该工作区。")
         }
-        let result = try await api.send(space:current.space,project:project,title:title,note:note)
+        let result = try await api.send(space:current.space,project:project,title:title,note:note,assignment:assignment)
         guard self.api === api, online?.space.id == current.space.id else { throw Problem("已切换空间，请核对原空间的发送结果。") }
         pendingText = nil
+        online?.issues.removeAll { $0.id == result.id }
         online?.issues.insert(result,at:0)
         if var row = source {
             row.sent[key] = result.identifier ?? result.id
@@ -159,6 +162,7 @@ final class Desk: ObservableObject {
     }
 
     func signOut() {
+        studentNotice = ""
         teamEmail = ""
         api = nil
         online = nil

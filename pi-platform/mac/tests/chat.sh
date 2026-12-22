@@ -41,8 +41,8 @@ fi
 FAKE
 chmod +x "$out/bin/codex"
 cp "$out/bin/codex" "$out/bin/claude"
-swiftc Library.swift Team.swift LocalChat.swift Model.swift Personal.swift tests/ChatCheck.swift -o "$out/check"
+swiftc Library.swift Team.swift StudentTasks.swift LocalChat.swift Model.swift Personal.swift tests/ChatCheck.swift -o "$out/check"
 "$out/check" "$out" seed
 "$out/check" "$out" reopen
-swiftc Library.swift Team.swift LocalChat.swift Model.swift Personal.swift tests/PersonalCheck.swift -o "$out/personal-check"
+swiftc Library.swift Team.swift StudentTasks.swift LocalChat.swift Model.swift Personal.swift tests/PersonalCheck.swift -o "$out/personal-check"
 "$out/personal-check" "$out/isolated"

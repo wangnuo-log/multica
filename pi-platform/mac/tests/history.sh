@@ -35,5 +35,5 @@ echo '{"type":"text","sessionID":"ses_abc","part":{"text":"finished"}}'
 echo '{"type":"step_finish","sessionID":"ses_abc","part":{"reason":"stop","tokens":{"input":14,"output":8}}}'
 FAKE
 chmod +x "$out/opencode"
-swiftc Library.swift Team.swift LocalChat.swift History.swift Schedule.swift Model.swift Personal.swift tests/HistoryCheck.swift -o "$out/test"
+swiftc Library.swift Team.swift StudentTasks.swift LocalChat.swift History.swift Schedule.swift Model.swift Personal.swift tests/HistoryCheck.swift -o "$out/test"
 "$out/test" "$out"

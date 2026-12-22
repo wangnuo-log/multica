@@ -124,6 +124,7 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
                 Timer.scheduledTimer(withTimeInterval:30,repeats:true) { _ in
                     Task { @MainActor in
                         desk.tick(Date())
+                        desk.remindStudent(Date())
                         if desk.personal.learning {
                             desk.updatePersonal { $0.infer(desk.chat.chats,names:desk.projectNames) }
                         }

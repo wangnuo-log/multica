@@ -168,6 +168,9 @@ struct ChatView: View {
                     .buttonStyle(SecondaryAction()).disabled(chat.running || item.turns.isEmpty)
                 Menu {
                     Button("重命名与模型设置") { configure(item) }
+                    Button("起草派发任务") {
+                        chat.draft += "\n请根据本会话起草任务，信息不全请先追问。确认后按每行一个字段输出，使用以下中文字段名和全角冒号：目标、交付物、验收标准、权限边界、开始日期、截止日期。日期用 yyyy-MM-dd。不要自行发布。"
+                    }.disabled(chat.running)
                     Button("会话笔记") { notes = item.milestone; editing = true }
                     Button("在此目录新建对话") {
                         query = ""

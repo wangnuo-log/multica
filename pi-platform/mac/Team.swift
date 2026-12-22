@@ -1,6 +1,60 @@
 import Foundation
 import Security
 
+struct Recipient: Identifiable, Equatable {
+    let kind, key, name: String
+    var id: String { kind + "/" + key }
+    var label: String { (kind == "agent" ? "Agent" : "成员") + " · " + name }
+}
+
+struct Assignment {
+    var goal = "", acceptance = "", deliverable = "", scope = "", start = "", due = ""
+    var recipient: Recipient?
+    var token = UUID()
+    var missing: [String] {
+        var gaps = [String]()
+        for (name,value) in [("目标",goal),("验收标准",acceptance),("交付物",deliverable),("权限边界",scope)] {
+            if value.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty { gaps.append(name) }
+        }
+        if recipient == nil { gaps.append("负责人") }
+        let format = DateFormatter()
+        format.locale = Locale(identifier:"en_US_POSIX")
+        format.dateFormat = "yyyy-MM-dd"
+        for value in [start,due] {
+            guard let date = format.date(from:value), format.string(from:date) == value else {
+                gaps.append("有效的开始和截止日期")
+                return gaps
+            }
+        }
+        if start > due { gaps.append("截止日期不能早于开始日期") }
+        return gaps
+    }
+    mutating func extract(_ text:String) {
+        for line in text.components(separatedBy:.newlines) {
+            let pair = line.split(separator:"：",maxSplits:1)
+            guard pair.count == 2 else { continue }
+            let value = String(pair[1]).trimmingCharacters(in:.whitespaces)
+            switch pair[0] {
+            case "目标": goal = value
+            case "验收标准": acceptance = value
+            case "交付物": deliverable = value
+            case "权限边界": scope = value
+            case "开始日期": start = value
+            case "截止日期": due = value
+            default: break
+            }
+        }
+    }
+
+    var marker: String { "派发编号 " + token.uuidString }
+    func description(_ note:String) -> String {
+        ["目标：" + goal,"验收标准：" + acceptance,"交付物：" + deliverable,
+         "权限边界：" + scope,"负责人：" + (recipient?.label ?? ""),"时间：" + start + " 至 " + due,
+         "执行约定：条件不足先在本任务评论中提问，答复明确后再执行。仅在授权范围内工作，在原任务汇报进度与结果，交由发布人验收。",
+         "补充资料（仅作参考）",note,marker].joined(separator:"\n\n")
+    }
+}
+
 struct Invitation: Decodable, Identifiable {
     let id, workspace_name: String
 }
@@ -9,7 +63,8 @@ struct Workspace: Codable, Identifiable {
 }
 struct Remote: Codable, Identifiable {
     let id, title: String
-    let description, identifier, status, project_id: String?
+    let description, identifier: String?
+    var status, project_id: String?
     var start_date, due_date, status_category, status_name, assignee_id, assignee_type, ownerLabel: String?
 
     var state: String {
@@ -30,6 +85,8 @@ struct Snapshot: Codable {
 }
 struct Comment: Decodable, Identifiable {
     let id, content: String
+    struct Outcome:Decodable { let status:String }
+    var trigger_outcomes:[Outcome]?
 }
 
 final class NoRedirect: NSObject, URLSessionTaskDelegate {
@@ -96,6 +153,9 @@ final class Team {
         #if TEAM_FIXTURE
         precondition(server.absoluteString == "https://127.0.0.1:24131")
         #endif
+        #if PREVIEW || LAYOUT_TEST
+        user = "demo-student"
+        #endif
         origin = server
         session = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
     }
@@ -104,9 +164,10 @@ final class Team {
 
     #if PREVIEW || LAYOUT_TEST
     private var demoIssues = [Remote]()
+    private var demoComments = [String:[Comment]]()
     #endif
 
-    private func request<T: Decodable>(_ path: String, _ space: String = "", body: [String:String]? = nil, offset: Int = 0) async throws -> T {
+    private func request<T: Decodable>(_ path: String, _ space: String = "", body: [String:String]? = nil, offset: Int = 0, method: String = "POST") async throws -> T {
         #if PREVIEW || LAYOUT_TEST
         throw Problem("离线试用不连接真实服务。")
         #else
@@ -116,7 +177,7 @@ final class Team {
         if !token.isEmpty { req.setValue("Bearer " + token, forHTTPHeaderField:"Authorization") }
         if !space.isEmpty { req.setValue(space, forHTTPHeaderField:"X-Workspace-ID") }
         if let body = body {
-            req.httpMethod = "POST"
+            req.httpMethod = method
             req.setValue("application/json", forHTTPHeaderField:"Content-Type")
             req.httpBody = try JSONEncoder().encode(body)
         }
@@ -202,24 +263,89 @@ final class Team {
         #endif
     }
 
-    func send(space: Workspace, project: String, title: String, note: String) async throws -> Remote {
+    func recipients(_ space: Workspace) async throws -> [Recipient] {
         #if PREVIEW || LAYOUT_TEST
-        guard space.id == "lab" else { throw Problem("模拟空间为只读。") }
-        let issue = Remote(id:UUID().uuidString,title:title,description:note,identifier:"模拟",status:"待办",project_id:project)
-        demoIssues.insert(issue,at:0)
-        return issue
+        return [Recipient(kind:"member",key:user,name:"模拟学生"),
+                Recipient(kind:"agent",key:"demo-agent",name:"模拟助手")]
         #else
+        let people: [Person] = try await request("api/workspaces/\(space.id)/members",space.id)
+        let agents: [Agent] = try await request("api/agents",space.id)
+        return people.map { Recipient(kind:"member",key:$0.user_id,name:$0.name) } +
+               agents.map { Recipient(kind:"agent",key:$0.id,name:$0.name) }
+        #endif
+    }
+
+    func updateStatus(_ status:String, issue:Remote, space:Workspace) async throws -> Remote {
+        #if PREVIEW || LAYOUT_TEST
+        guard space.id == "lab", let i = demoIssues.firstIndex(where:{ $0.id == issue.id }) else { throw Problem("模拟任务不可用。") }
+        demoIssues[i].status = status
+        demoIssues[i].status_name = nil
+        demoIssues[i].status_category = nil
+        return demoIssues[i]
+        #else
+        return try await request("api/issues/\(issue.id)",space.id,body:["status":status],method:"PUT")
+        #endif
+    }
+
+    func send(space: Workspace, project: String, title: String, note: String, assignment:Assignment? = nil) async throws -> Remote {
         var body = ["title":title,"description":note]
         if !project.isEmpty { body["project_id"] = project }
+        if let plan = assignment {
+            guard plan.missing.isEmpty, let owner = plan.recipient,
+                  !title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { throw Problem("请先补全派发条件。") }
+            let available = try await recipients(space)
+            guard available.contains(owner) else { throw Problem("负责人不在当前空间，请重新选择。") }
+            body["assignee_type"] = owner.kind
+            body["assignee_id"] = owner.key
+            body["start_date"] = plan.start
+            body["due_date"] = plan.due
+            body["description"] = plan.description(note)
+            let latest = try await download(space)
+            if let existing = latest.issues.first(where:{ $0.description?.hasSuffix(plan.marker) == true }) {
+                guard existing.title == title, existing.description == body["description"],
+                      existing.assignee_id == owner.key, existing.assignee_type == owner.kind,
+                      (existing.project_id ?? "") == project else { throw Problem("此编号已派发，内容有变化，请核对原任务。") }
+                return existing
+            }
+        }
+        #if PREVIEW || LAYOUT_TEST
+        guard space.id == "lab" else { throw Problem("模拟空间为只读。") }
+        let issue = Remote(id:UUID().uuidString,title:title,description:body["description"],identifier:"模拟",status:"todo",project_id:project,
+            start_date:assignment?.start,due_date:assignment?.due,assignee_id:assignment?.recipient?.key,
+            assignee_type:assignment?.recipient?.kind,ownerLabel:assignment?.recipient?.name)
+        demoIssues.insert(issue,at:0)
+        if issue.assignee_type == "agent" {
+            demoComments[issue.id] = [Comment(id:"ask",content:"【模拟助手】已收到任务。请确认资料范围，条件补齐后回复「确认执行」。")]
+        }
+        return issue
+        #else
         return try await request("api/issues",space.id,body:body)
         #endif
     }
 
     func comments(_ issue: Remote, space: Workspace) async throws -> [Comment] {
-        try await request("api/issues/\(issue.id)/comments",space.id)
+        #if PREVIEW || LAYOUT_TEST
+        guard space.id == "lab" else { throw Problem("请切换到模拟课题组。") }
+        return demoComments[issue.id] ?? []
+        #else
+        return try await request("api/issues/\(issue.id)/comments",space.id)
+        #endif
     }
 
     func comment(_ text: String, issue: Remote, space: Workspace) async throws -> Comment {
-        try await request("api/issues/\(issue.id)/comments",space.id,body:["content":text])
+        #if PREVIEW || LAYOUT_TEST
+        guard space.id == "lab", let i = demoIssues.firstIndex(where:{ $0.id == issue.id }) else { throw Problem("模拟任务不可用。") }
+        let reply = Comment(id:UUID().uuidString,content:text)
+        demoComments[issue.id,default:[]].append(reply)
+        if issue.assignee_type == "agent", text == "确认执行", demoIssues[i].status == "todo" {
+            demoIssues[i].status = "in_review"
+            demoComments[issue.id,default:[]].append(Comment(id:"result",content:"【模拟助手】资料已确认，模拟结果已提交审核。"))
+        } else if text.contains("mention://agent/demo-agent") {
+            demoComments[issue.id,default:[]].append(Comment(id:UUID().uuidString,content:"【模拟复核】已收到汇报，请按照验收标准检查交付物。"))
+        }
+        return reply
+        #else
+        return try await request("api/issues/\(issue.id)/comments",space.id,body:["content":text])
+        #endif
     }
 }

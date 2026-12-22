@@ -254,6 +254,35 @@ func runChecks(_ desk: Desk, in view: NSView) {
             try fixture.write(to:folder.appendingPathComponent("sample.jsonl"),atomically:true,encoding:.utf8)
             try await capturePanel(ImportView(desk:desk),"import")
             try await capturePanel(SwitchEngine(chat:desk.chat,engine:.opencode,summary:"【模拟】继续梳理组会材料"),"switch")
+            let lab = try Desk(directory:site.appendingPathComponent("dispatch-test"))
+            let api = Team(server:URL(string:"https://preview.invalid")!)
+            lab.api = api
+            lab.spaces = [space]
+            lab.switchTo(.team)
+            try await lab.sync(space)
+            let recipients = try await api.recipients(space)
+            var plan = Assignment()
+            let chosen = "目标：核对材料\n交付物：证据表\n验收标准：每项可追溯\n权限边界：只读模拟资料\n开始日期：2026-12-22\n截止日期：2026-12-25"
+            plan.extract(chosen)
+            lab.pendingText = chosen
+            try await capturePanel(Composer(desk:lab),"dispatch")
+            precondition(plan.missing == ["负责人"])
+            plan.recipient = recipients.first { $0.kind == "agent" }
+            try await lab.send("整理证据",note:chosen,project:space.id,source:nil,assignment:plan)
+            let agentTask = lab.online!.issues[0]
+            let questions = try await api.comments(agentTask,space:space)
+            precondition(questions.count == 1)
+            _ = try await api.comment("确认执行",issue:agentTask,space:space)
+            try await lab.sync(space)
+            precondition(lab.online?.issues.first?.status == "in_review")
+            plan.token = UUID()
+            plan.recipient = recipients.first { $0.kind == "member" }
+            try await lab.send("核对证据表",note:chosen,project:space.id,source:nil,assignment:plan)
+            precondition(lab.myIssues.count == 1)
+            try await capturePanel(StudentView(desk:lab),"student")
+            try await lab.report("模拟结果",issue:lab.myIssues[0],status:"in_review")
+            precondition(lab.myIssues.first?.status == "in_review")
+            report += "PASS native simulated agent and student dispatch.\n"
             var expense = Record(.tasks,"【模拟】长说明任务")
             expense.comments = [String(repeating:"【模拟】本机评论。",count:30)]
             desk.editing = expense

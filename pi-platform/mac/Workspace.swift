@@ -29,6 +29,13 @@ struct DeskView: View {
                     else if desk.pane == .research { ProjectHome(desk:desk,chat:desk.chat) }
                     else if desk.pane == .automation || desk.pane == .profile { PersonalView(desk:desk) }
                     else { TeamView(desk:desk,legacy:legacy) }
+                    if !desk.studentNotice.isEmpty {
+                        HStack {
+                            Label(desk.studentNotice,systemImage:"bell.fill").lineLimit(2)
+                            Spacer()
+                            Button("知道了") { desk.studentNotice = "" }
+                        }.padding(10).foregroundColor(ink).background(paper)
+                    }
                     if !desk.error.isEmpty || !desk.notice.isEmpty {
                         Divider()
                         HStack {

@@ -64,6 +64,41 @@ import Foundation
             let approved = desk.pendingText!
             try await desk.send("Shared QA chat",note:approved,project:project.id,source:nil)
             precondition(desk.pendingText == nil && desk.online?.issues.first?.description == approved)
+            let recipients = try await api.recipients(first)
+            var plan = Assignment(goal:"Sum",acceptance:"Equals 5",deliverable:"Result",scope:"Numbers only",start:"2027-01-03",due:"2027-01-04")
+            precondition(plan.missing == ["负责人"])
+            plan.recipient = recipients.first { $0.kind == "agent" }
+            let agent = try await api.send(space:first,project:project.id,title:"Compute",note:approved,assignment:plan)
+            let duplicate = try await api.send(space:first,project:project.id,title:"Compute",note:approved,assignment:plan)
+            precondition(duplicate.id == agent.id)
+            let pending = try await api.comments(agent,space:first)
+            precondition(pending.map(\.content) == ["confirm scope"] && agent.status == "todo")
+            _ = try await api.comment("scope confirmed",issue:agent,space:first)
+            let results = try await api.comments(agent,space:first)
+            precondition(results.last?.content == "simulated result: 2 + 3 = 5")
+            try await desk.sync(first)
+            precondition(desk.online?.issues.first { $0.id == agent.id }?.status == "in_review")
+            precondition(desk.myIssues.isEmpty)
+            plan.token = UUID()
+            plan.recipient = recipients.first { $0.key == "test" }
+            let reviewText = "[@Review](mention://agent/a1) Submitted"
+            try await desk.send("Collect",note:approved,project:project.id,source:nil,assignment:plan)
+            guard let mine = desk.myIssues.first else { throw Problem("Missing personal task") }
+            let deadline = Date(timeIntervalSince1970:1_800_000_000)
+            desk.remindStudent(deadline)
+            precondition(desk.studentNotice.contains("Collect"))
+            desk.studentNotice = ""
+            desk.remindStudent(deadline)
+            precondition(desk.studentNotice.isEmpty)
+            try desk.studentEdit { try $0.snooze(mine.id,until:deadline.addingTimeInterval(60)) }
+            desk.remindStudent(deadline.addingTimeInterval(61))
+            precondition(desk.studentNotice.contains("Collect"))
+            try await desk.report(reviewText,issue:mine,status:"in_review")
+            try await desk.report(reviewText,issue:mine,status:"in_review")
+            let feedback = try await api.comments(mine,space:first)
+            precondition(feedback.count == 2 && feedback.last?.content == "simulated review")
+            precondition(desk.myIssues.first?.status == "in_review")
+            print("PASS simulated notification, clarification, same issue execution, report, review and retry")
             let invitations = try await api.invitations()
             desk.spaces = try await api.accept(invitations[0])
             let second = desk.spaces[1]
