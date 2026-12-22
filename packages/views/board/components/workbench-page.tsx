@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuthStore } from "@multica/core/auth";
 import { useWorkspaceId } from "@multica/core/hooks";
@@ -14,6 +15,30 @@ import { PageHeader } from "../../layout/page-header";
 const beijingDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" });
 const row = "flex items-center gap-3 rounded-md px-3 py-2 text-body hover:bg-muted focus-visible:ring-2";
 
+function useBeijingDay() {
+  const [day, setDay] = useState(() => beijingDay.format(Date.now()));
+  useEffect(() => {
+    let timer: number;
+    function sync() {
+      window.clearTimeout(timer);
+      const now = Date.now();
+      const current = beijingDay.format(now);
+      setDay(current);
+      const midnight = Date.parse(current + "T00:00:00+08:00");
+      timer = window.setTimeout(sync, midnight + 86_400_000 - now);
+    }
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    window.addEventListener("pageshow", sync);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", sync);
+      window.removeEventListener("pageshow", sync);
+    };
+  }, []);
+  return day;
+}
+
 export function WorkbenchPage() {
   const { t } = useT("layout");
   const ws = useWorkspaceId();
@@ -21,7 +46,7 @@ export function WorkbenchPage() {
   const paths = useWorkspacePaths();
   const agenda = useQuery(personalAgendaOptions(ws, user ?? ""));
   const projects = useQuery({ ...projectListOptions(ws), enabled: !!ws && !!user });
-  const today = beijingDay.format(new Date());
+  const today = useBeijingDay();
   const active = projects.data?.filter((p) => p.workspace_id === ws && !p.archived_at);
   const groups = [
     [t(($) => $.agenda.late), (date: string) => !!date && date < today],

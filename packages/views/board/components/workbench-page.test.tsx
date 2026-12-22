@@ -1,3 +1,4 @@
+import { act } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { WorkspaceSlugProvider } from "@multica/core/paths";
 import { afterEach, expect, it, vi } from "vitest";
@@ -63,4 +64,21 @@ it("does not present a failed query as an empty agenda", async () => {
   expect(await view.findByText("Retry")).toBeVisible();
   expect(view.queryByText("No open issues")).toBeNull();
   expect(view.getByText("No projects")).toBeVisible();
+});
+
+it("regroups unchanged deadlines at Beijing midnight without a network refresh", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-21T15:59:59Z"));
+  const issue = { workspace_id: "ws", assignee_id: "me", assignee_type: "member",
+    id: "a", title: "Review", status: "todo", due_date: "2026-12-21" };
+  api.listIssues.mockClear().mockResolvedValue({ total: 1, issues: [issue] });
+  api.listProjects.mockResolvedValue({ projects: [] });
+  const view = mount();
+  await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+  expect(view.getByText("Today · 1")).toBeVisible();
+  await act(async () => { await vi.advanceTimersByTimeAsync(900); });
+  expect(view.getByText("Overdue · 1")).toBeVisible();
+  expect(view.queryByText("Today · 1")).toBeNull();
+  expect(api.listIssues).toHaveBeenCalledTimes(1);
+  view.unmount();
 });
