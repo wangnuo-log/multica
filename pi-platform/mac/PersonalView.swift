@@ -42,7 +42,7 @@ struct PersonalView: View {
                 })).toggleStyle(.switch)
                 Text("仅在本机分析。导入历史需勾选提取画像，内容不会发送给模型或团队。").foregroundColor(muted)
             } else {
-                Text("按本机时间运行，每条规则每天最多一次，手动运行也计入。退出后暂停，当天重开会补跑。").foregroundColor(muted)
+                Text("失败后可当天手动重试，成功后当天不再执行。退出后暂停，当天重开会补跑未尝试的计划。").foregroundColor(muted)
             }
             if !profile { automationSummary }
             HStack {
@@ -145,7 +145,9 @@ struct PersonalView: View {
 
     func ruleCard(_ rule: Routine) -> some View {
         let history = desk.personal.runs.filter { $0.routine == rule.id }
-        let ranToday = history.contains { Calendar.current.isDateInToday($0.date) }
+        let today = history.filter { Calendar.current.isDateInToday($0.date) }
+        let succeeded = today.contains { $0.error == nil }
+        let attempted = !today.isEmpty
         let weekday = rule.frequency == .weekly ? Calendar.current.shortWeekdaySymbols[rule.weekday-1] : ""
         let time = rule.frequency == .manual ? "" : rule.time.formatted(date:.omitted,time:.shortened)
         return VStack(alignment:.leading,spacing:10) {
@@ -155,7 +157,7 @@ struct PersonalView: View {
                 Text(rule.name).font(.headline).lineLimit(2)
                 Spacer()
                 Button("编辑") { editingRule = rule }
-                Button(ranToday ? "今日已尝试" : "立即运行") { desk.execute(rule,at:Date()) }.disabled(!rule.enabled || ranToday)
+                Button(succeeded ? "今日已成功" : attempted ? "重试" : "立即运行") { desk.execute(rule,at:Date()) }.disabled(!rule.enabled || succeeded)
                 Toggle("启用",isOn:Binding(get:{ rule.enabled },set:{ value in
                     desk.updatePersonal { data in
                         if let i = data.rules.firstIndex(where:{ $0.id == rule.id }) { data.rules[i].enabled = value }
@@ -165,9 +167,9 @@ struct PersonalView: View {
             Text([desk.projectNames[rule.project] ?? "全部项目",rule.title.isEmpty ? "" : rule.action.rawValue,rule.frequency.rawValue,weekday,time]
                 .filter { !$0.isEmpty }.joined(separator:"  ·  ")).foregroundColor(muted)
             HStack {
-                Label(!rule.enabled ? "已暂停" : ranToday ? "今日已尝试" : rule.frequency == .manual ? "等待手动触发" : "等待计划触发",
+                Label(!rule.enabled ? "已暂停" : succeeded ? "今日已成功" : attempted ? "失败，可手动重试" : rule.frequency == .manual ? "等待手动触发" : "等待计划触发",
                       systemImage:!rule.enabled ? "pause.circle" : "clock").font(.caption).foregroundColor(muted)
-                if let next = rule.nextScheduled(after:Date(),attemptedToday:ranToday) {
+                if let next = rule.nextScheduled(after:Date(),attemptedToday:attempted) {
                     Text("下次：" + next.formatted(date:.abbreviated,time:.shortened)).font(.caption).foregroundColor(muted)
                 }
             }

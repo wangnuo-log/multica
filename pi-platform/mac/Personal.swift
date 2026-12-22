@@ -99,6 +99,7 @@ extension Desk {
         } catch { self.error = "本机自动化与画像保存失败，请检查磁盘权限。" }
     }
 
+    // The timer gets one attempt per day. Only success consumes the manual retry.
     func tick(_ now: Date) {
         for rule in personal.rules where rule.due(now) {
             if !personal.runs.contains(where:{ $0.routine == rule.id && Calendar.current.isDate($0.date,inSameDayAs:now) }) {
@@ -110,10 +111,12 @@ extension Desk {
     func execute(_ rule: Routine, at now: Date) {
         let cal = Calendar.current
         guard rule.enabled else { return }
-        guard !personal.runs.contains(where:{ $0.routine == rule.id && cal.isDate($0.date,inSameDayAs:now) }) else {
-            notice = "今天已运行过，未重复创建。"
+        guard !personal.runs.contains(where:{ $0.routine == rule.id && $0.error == nil && cal.isDate($0.date,inSameDayAs:now) }) else {
+            notice = "今天已成功运行，未重复创建。"
             return
         }
+        error = ""
+        notice = ""
         var ids = [String]()
         var failure: String?
         var summary: String?

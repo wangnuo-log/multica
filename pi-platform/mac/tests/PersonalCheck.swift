@@ -46,6 +46,33 @@ import Foundation
         precondition(desk.personal.runs.first?.summary != nil && !desk.rows.contains { $0.kind == .results })
         print("PASS schedule, pause, weekly, manual, history, failure, state, restart and dedup")
         desk.updatePersonal { $0.learning = false }
+        let retryDir = dir.appendingPathComponent("retry")
+        let failing = try Desk(directory:retryDir)
+        var meetingRetry = Routine(action:.meeting,time:now,details:"empty")
+        failing.updatePersonal { $0.rules = [meetingRetry] }
+        failing.tick(now)
+        failing.tick(now.addingTimeInterval(30))
+        precondition(failing.personal.runs.count == 1 && failing.personal.runs[0].error != nil)
+        let retry = try Desk(directory:retryDir)
+        retry.tick(now)
+        precondition(retry.personal.runs.count == 1)
+        retry.execute(meetingRetry,at:now)
+        precondition(retry.personal.runs.count == 2 && retry.rows.isEmpty)
+        meetingRetry.details = "- [ ] Verify recovery"
+        retry.updatePersonal { $0.rules = [meetingRetry] }
+        retry.execute(meetingRetry,at:now)
+        retry.execute(meetingRetry,at:now)
+        retry.tick(now)
+        precondition(retry.rows.count == 1 && retry.personal.runs.count == 3)
+        precondition(retry.personal.runs.first?.ids == [retry.rows[0].id])
+        precondition(retry.personal.runs.filter { $0.error != nil }.count == 2)
+        let recovered = try Desk(directory:retryDir)
+        recovered.execute(meetingRetry,at:now)
+        recovered.tick(now)
+        precondition(recovered.rows.count == 1 && recovered.personal.runs.count == 3)
+        recovered.tick(cal.date(byAdding:.day,value:1,to:now)!)
+        precondition(recovered.rows.count == 2 && recovered.personal.runs.count == 4)
+        print("PASS manual retry after failure, timer suppression, success dedup, restart and next day")
         var item = AnalysisChat(engine:.codex,folder:dir,projectID:"A")
         item.turns = [.init(question:"Private")]
         desk.updatePersonal { $0.infer([item],names:["A":"Project"]) }

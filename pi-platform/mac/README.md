@@ -122,7 +122,7 @@ replay is provided.
 Filter routines by enabled or paused state and profile entries by manual
 or automatic origin. Automation shows enabled rules, today's successful and
 failed attempts, the next eligible time, and expandable execution history.
-Any attempt disables manual reruns for the day, including failed attempts.
+A failed attempt enables manual retry. Success blocks further runs that day.
 A manual run before the scheduled time defers the next attempt to a later day.
 
 The profile summary ranks local tasks, projects, tools and preferences.
@@ -138,8 +138,8 @@ Empty local knowledge libraries show an interactive, read-only literature
 review example. Sample nodes never enter the library or profile.
 
 自动化 runs in the open app on launch and every 30 seconds. Daily and weekly
-rules use local time. A manual run counts toward the same one-attempt limit
-per rule per calendar day, including failed runs. Missed runs are eligible
+rules use local time. The timer skips rules with any attempt that day,
+including failures, to avoid retrying every 30 seconds. Missed runs are eligible
 later that same day. The app does not run after quit. Work summaries snapshot
 current non-automated tasks in the local execution log. Progress checks create a
 task listing outstanding items. Meeting rules extract unchecked Markdown
@@ -321,3 +321,15 @@ SwiftUI layout snapshots. No real model call, account login, balance lookup,
 research data or team publication is part of those checks. Browser tests do
 not replace the native window checks. Real account interoperability and
 VoiceOver remain unverified.
+
+
+## Isolated native acceptance
+
+Run `bash tests/isolated.sh` on an Intel Mac to build a separate LAYOUT_TEST
+app. Run the printed launcher directly for interactive checks. Reuse the same
+launcher to check persistence. Pass `--self-test` for a new synthetic profile
+and window checks each time. Each launcher has its own temporary directory.
+Use synthetic attachments and projects inside that directory only. The import
+panel reads only the profile's import-fixture folder in this build.
+Model and team actions are simulated. No production app is installed or
+launched. This is application data isolation, not an operating system sandbox.

@@ -14,6 +14,10 @@ cat > "$out/Layout.app/Contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 swiftc -j 4 -D LAYOUT_TEST -target x86_64-apple-macos13 main.swift Library.swift Team.swift Model.swift Personal.swift Workspace.swift PersonalView.swift Editor.swift Collaboration.swift LocalChat.swift History.swift Schedule.swift ImportView.swift ChatView.swift Experience.swift Research.swift tests/LayoutChecks.swift -o "$out/Layout.app/Contents/MacOS/MulticaPI"
+if [[ ${2:-} == --build-only ]]; then
+  echo "$out/Layout.app/Contents/MacOS/MulticaPI"
+  exit 0
+fi
 PI_LAYOUT_OUTPUT="$out/profile" PI_LAYOUT_ASSERT=1 "$out/Layout.app/Contents/MacOS/MulticaPI" --self-test
 [[ ! -e "$out/profile/failure" ]] || { cat "$out/profile/failure"; exit 1; }
 cat "$out/profile/layout-result.txt"

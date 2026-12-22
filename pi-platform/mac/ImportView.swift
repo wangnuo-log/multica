@@ -35,10 +35,16 @@ struct ImportView: View {
         selected = []
         focus = nil
         status = "正在读取会话索引…"
+        #if LAYOUT_TEST
+        let home = site
+        let location = site.appendingPathComponent("import-fixture")
+        #else
         let home = FileManager.default.homeDirectoryForCurrentUser
+        let location = url
+        #endif
         sources = []
         total = 0
-        let found = await Task.detached(priority:.userInitiated) { HistorySource.scan(home:home,custom:url) }.value
+        let found = await Task.detached(priority:.userInitiated) { HistorySource.scan(home:home,custom:location) }.value
         total = found.count
         for source in found {
             status = "正在检查正文 \(sources.count + 1) / \(total)"
@@ -90,11 +96,13 @@ struct ImportView: View {
                 Text("导入本地会话").font(.title2.bold())
                 Spacer()
                 Button("默认位置") { Task { await scan() } }
+                #if !LAYOUT_TEST
                 Button("选择目录或数据库…") {
                     let panel = NSOpenPanel()
                     panel.canChooseDirectories = true
                     if panel.runModal() == .OK, let url = panel.url { Task { await scan(url) } }
                 }
+                #endif
             }
             HStack {
                 TextField("搜索会话标题、项目或文件夹",text:$query)
