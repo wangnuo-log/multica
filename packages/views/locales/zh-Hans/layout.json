@@ -1,4 +1,16 @@
 {
+  "agenda": {
+    "late": "已逾期",
+    "today": "今天",
+    "upcoming": "即将到期",
+    "undated": "未设截止日期",
+    "meetings": "会议与日历",
+    "progress": "项目进度",
+    "retry": "重试",
+    "empty": "暂无待办",
+    "projects_empty": "暂无项目",
+    "loading": "加载中…"
+  },
   "nav": {
     "inbox": "收件箱",
     "chat": "聊天",

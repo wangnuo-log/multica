@@ -1,1 +1,1 @@
-export { PersonalCalendarPage as default } from "@multica/views/board";
+export { WorkbenchPage as default } from "@multica/views/board";

@@ -376,7 +376,7 @@ export function AppRail({
   const docsEnabled = useFeatureEnabled(DOCS_V1_FLAG, false);
   const visibleOrder = useMemo(
     () => order.filter((id) => id !== "achievements" && (docsEnabled || id !== "docs") &&
-      (piPages || (id !== "achievements" && id !== "knowledge-graph"))),
+      (piPages || id !== "knowledge-graph")),
     [docsEnabled, order, piPages],
   );
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));

@@ -1,4 +1,16 @@
 {
+  "agenda": {
+    "late": "Atrasadas",
+    "today": "Hoy",
+    "upcoming": "Próximas",
+    "undated": "Sin vencimiento",
+    "meetings": "Reuniones y calendario",
+    "progress": "Progreso de proyectos",
+    "retry": "Reintentar",
+    "empty": "Sin tareas abiertas",
+    "projects_empty": "Sin proyectos",
+    "loading": "Cargando…"
+  },
   "nav": {
     "inbox": "Bandeja de entrada",
     "chat": "Chat",

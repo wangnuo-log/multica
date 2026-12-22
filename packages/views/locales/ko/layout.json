@@ -1,4 +1,16 @@
 {
+  "agenda": {
+    "late": "기한 초과",
+    "today": "오늘",
+    "upcoming": "예정",
+    "undated": "기한 없음",
+    "meetings": "회의 및 캘린더",
+    "progress": "프로젝트 진행률",
+    "retry": "다시 시도",
+    "empty": "열린 이슈 없음",
+    "projects_empty": "프로젝트 없음",
+    "loading": "로드 중…"
+  },
   "nav": {
     "inbox": "인박스",
     "chat": "채팅",

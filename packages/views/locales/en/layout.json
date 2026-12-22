@@ -1,4 +1,16 @@
 {
+  "agenda": {
+    "late": "Overdue",
+    "today": "Today",
+    "upcoming": "Upcoming",
+    "undated": "No due date",
+    "meetings": "Meetings and calendar",
+    "progress": "Project progress",
+    "retry": "Retry",
+    "empty": "No open issues",
+    "projects_empty": "No projects",
+    "loading": "Loading…"
+  },
   "nav": {
     "inbox": "Inbox",
     "chat": "Chat",

@@ -1,4 +1,16 @@
 {
+  "agenda": {
+    "late": "期限超過",
+    "today": "今日",
+    "upcoming": "今後の予定",
+    "undated": "期限なし",
+    "meetings": "会議とカレンダー",
+    "progress": "プロジェクトの進捗",
+    "retry": "再試行",
+    "empty": "未完了の課題はありません",
+    "projects_empty": "プロジェクトがありません",
+    "loading": "読み込み中…"
+  },
   "nav": {
     "inbox": "インボックス",
     "chat": "チャット",

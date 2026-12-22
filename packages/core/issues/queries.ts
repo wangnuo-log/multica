@@ -21,7 +21,7 @@ import type {
 } from "../types";
 import type { SidebarIssuesRequest } from "./sidebar-list";
 import { ALL_STATUSES } from "./config";
-import { issueColumnCategory } from "./status-category";
+import { issueColumnCategory, issueStatusCategory } from "./status-category";
 
 export function issueTasksOptions(issueId: string, includeDescendants = false, view: "timeline" | "history" = "timeline") {
   const key = includeDescendants ? issueKeys.subtreeTasks(issueId) : issueKeys.tasks(issueId);
@@ -767,3 +767,37 @@ export function issueAttachmentsOptions(issueId: string) {
   });
 }
 
+
+export function personalAgendaOptions(wsId: string, userId: string) {
+  return queryOptions({
+    queryKey: [...issueKeys.all(wsId), "personal-agenda", userId],
+    enabled: !!wsId && !!userId,
+    refetchInterval: 60_000,
+    queryFn: async ({ signal }) => {
+      const items = new Map<string, Issue>();
+      let offset = 0;
+      while (true) {
+        signal.throwIfAborted();
+        const { issues, total } = await api.listIssues({
+          workspace_id: wsId,
+          assignee_types: ["member"],
+          assignee_id: userId,
+          sort_by: "due_date",
+          sort_direction: "asc",
+          limit: 100,
+          offset,
+        });
+        for (const issue of issues) {
+          const category = issueStatusCategory(issue);
+          if (issue.workspace_id !== wsId || issue.assignee_type !== "member" ||
+              issue.assignee_id !== userId || category === "done" || category === "closed" ||
+              ("archived_at" in issue && issue.archived_at)) continue;
+          items.set(issue.id, issue);
+        }
+        offset += issues.length;
+        if (offset >= total) return Array.from(items.values());
+        if (!issues.length) throw new Error("Incomplete issue page");
+      }
+    },
+  });
+}
