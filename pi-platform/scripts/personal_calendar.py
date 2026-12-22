@@ -66,7 +66,7 @@ def load_todos(api_get, workspace, user):
                     issue.get("assignee_id")) != (workspace, "member", user):
                 continue
             status = issue.get("status_category") or issue.get("status") or ""
-            if status in {"done", "completed", "canceled", "cancelled", "duplicate"} or issue.get("archived_at"):
+            if status in {"done", "closed", "completed", "canceled", "cancelled", "duplicate"} or issue.get("archived_at"):
                 continue
             due = issue.get("due_date")
             issue_id = str(uuid.UUID(issue["id"]))
