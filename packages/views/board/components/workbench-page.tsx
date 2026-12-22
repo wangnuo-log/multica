@@ -10,6 +10,7 @@ import { useWorkspacePaths } from "@multica/core/paths";
 import { Button } from "@multica/ui/components/ui/button";
 import { AppLink } from "../../navigation";
 import { useT } from "../../i18n";
+import { UpcomingMeetings } from "./upcoming-meetings";
 import { PageHeader } from "../../layout/page-header";
 
 const beijingDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" });
@@ -87,6 +88,7 @@ export function WorkbenchPage() {
               })}
           </section>
           <section className="min-w-0">
+            <UpcomingMeetings ws={ws} user={user ?? ""} day={today} />
             <h2 className="mb-4 font-medium">{t(($) => $.agenda.progress)}</h2>
             {projects.isError ? (
               <Button variant="outline" onClick={() => projects.refetch()}>{t(($) => $.agenda.retry)}</Button>

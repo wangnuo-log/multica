@@ -1,5 +1,8 @@
 {
   "agenda": {
+    "week": "未來七天會議（北京時間）",
+    "no_meetings": "暫無會議安排",
+    "meetings_error": "會議讀取失敗",
     "late": "已逾期",
     "today": "今天",
     "upcoming": "即將到期",

@@ -1,7 +1,7 @@
 import { act } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { WorkspaceSlugProvider } from "@multica/core/paths";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { renderWithI18n } from "../../test/i18n";
 import { WorkbenchPage } from "./workbench-page";
 
@@ -23,7 +23,10 @@ function mount() {
   );
 }
 
-afterEach(() => { vi.useRealTimers(); });
+beforeEach(() => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ meetings: [] })));
+});
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 it("shows only open member assignments across pages and links to visible projects", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -102,4 +105,28 @@ it.each(["visibilitychange", "pageshow"])("catches up after suspended timers on 
   await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
   expect(view.getByText("Overdue · 1")).toBeVisible();
   view.unmount();
+});
+
+it("opens the selected meeting with the signed-in workspace and member scope", async () => {
+  api.listIssues.mockResolvedValue({ total: 0, issues: [] });
+  api.listProjects.mockResolvedValue({ projects: [] });
+  vi.mocked(fetch).mockResolvedValue(Response.json({ meetings: [
+    { id: "meeting", title: "Lab review", day: "2026-12-22", start: "09:30", end: "10:00" },
+  ] }));
+  const view = mount();
+  const meeting = await view.findByText("Lab review");
+  expect(fetch).toHaveBeenCalledWith("/docs/api/calendar/meetings", expect.objectContaining({
+    headers: { "X-Workspace-ID": "ws", "X-Calendar-Member": "me" },
+  }));
+  expect(meeting.closest("a")).toHaveAttribute("href", "/docs/calendar?day=2026-12-22&view=meetings&meeting=meeting");
+});
+
+it("keeps tasks available when meeting access fails", async () => {
+  api.listIssues.mockResolvedValue({ total: 0, issues: [] });
+  api.listProjects.mockResolvedValue({ projects: [] });
+  vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 403 }));
+  const view = mount();
+  expect(await view.findByText("Could not load meetings")).toBeVisible();
+  expect(view.getByText("No open issues")).toBeVisible();
+  expect(view.queryByText("No meetings scheduled")).toBeNull();
 });

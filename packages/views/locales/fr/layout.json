@@ -1,5 +1,8 @@
 {
   "agenda": {
+    "week": "Réunions sur 7 jours (UTC+8)",
+    "no_meetings": "Aucune réunion prévue",
+    "meetings_error": "Chargement des réunions impossible",
     "late": "En retard",
     "today": "Aujourd’hui",
     "upcoming": "À venir",

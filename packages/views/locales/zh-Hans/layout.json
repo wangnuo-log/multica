@@ -1,5 +1,8 @@
 {
   "agenda": {
+    "week": "未来七天会议（北京时间）",
+    "no_meetings": "暂无会议安排",
+    "meetings_error": "会议读取失败",
     "late": "已逾期",
     "today": "今天",
     "upcoming": "即将到期",

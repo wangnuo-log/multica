@@ -626,7 +626,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
     def _calendar_route(self, method, path, with_body):
         chat = path in chat_archive.ROUTES
-        meeting_write = path == personal_calendar.API
+        meeting_list = path == personal_calendar.API and method == "GET"
+        meeting_write = path == personal_calendar.API and not meeting_list
         schedule = path in project_schedule.ROUTES
         feature = "项目排期" if schedule else "个人日历"
         if chat:
@@ -678,6 +679,19 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return self._schedule_route(path, api_get, workspace, user_id, with_body, members)
 
         try:
+            if meeting_list:
+                if (self.headers.get("X-Workspace-ID") != workspace_id
+                        or self.headers.get("X-Calendar-Member") != user_id):
+                    return self._json(403, {"error": "账号或工作区不匹配。"})
+                start = personal_calendar.today()
+                projects = personal_calendar.load_projects(api_get, workspace_id)
+                rows = personal_calendar.list_meetings(
+                    self.knowledge_dir, workspace_id, user_id, start,
+                    start + dt.timedelta(days=6), projects)
+                return self._json(200, {"meetings": [
+                    {key: row[key] for key in ("id", "title", "day", "start", "end")}
+                    for row in rows
+                ]})
             if meeting_write:
                 if self.headers.get_content_type() != "application/json":
                     return self._json(415, {"error": "请提交 JSON 登记内容。"})

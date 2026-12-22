@@ -1,5 +1,8 @@
 {
   "agenda": {
+    "week": "今後7日間の会議（UTC+8）",
+    "no_meetings": "会議の予定はありません",
+    "meetings_error": "会議を読み込めません",
     "late": "期限超過",
     "today": "今日",
     "upcoming": "今後の予定",

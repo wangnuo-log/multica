@@ -1,5 +1,8 @@
 {
   "agenda": {
+    "week": "향후 7일 회의 (UTC+8)",
+    "no_meetings": "예정된 회의 없음",
+    "meetings_error": "회의를 불러올 수 없습니다",
     "late": "기한 초과",
     "today": "오늘",
     "upcoming": "예정",
