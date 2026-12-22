@@ -82,3 +82,24 @@ it("regroups unchanged deadlines at Beijing midnight without a network refresh",
   expect(api.listIssues).toHaveBeenCalledTimes(1);
   view.unmount();
 });
+
+it.each(["visibilitychange", "pageshow"])("catches up after suspended timers on %s", async (event) => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-21T10:00:00Z"));
+  const issue = { workspace_id: "ws", assignee_id: "me", assignee_type: "member",
+    id: "a", title: "Review", status: "todo", due_date: "2026-12-22" };
+  api.listIssues.mockResolvedValue({ total: 1, issues: [issue] });
+  api.listProjects.mockResolvedValue({ projects: [] });
+  const view = mount();
+  await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+  expect(view.getByText("Upcoming · 1")).toBeVisible();
+  vi.setSystemTime(new Date("2026-12-22T15:59:59Z"));
+  act(() => {
+    const target = event === "pageshow" ? window : document;
+    target.dispatchEvent(new Event(event));
+  });
+  expect(view.getByText("Today · 1")).toBeVisible();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  expect(view.getByText("Overdue · 1")).toBeVisible();
+  view.unmount();
+});
