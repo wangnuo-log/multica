@@ -25,6 +25,24 @@ import Foundation
             try state.acceptExtension("one",due:now,authorized:false)
             preconditionFailure("Unauthorized extension")
         } catch StudentTaskState.Failure.permissionDenied {}
+        // A server-approved extension replaces the old reminder, even across relaunch.
+        let later = now.addingTimeInterval(3 * 86400)
+        for viaSnapshot in [true,false] {
+            var copy = state
+            try copy.snooze(task.id,until:now.addingTimeInterval(1800))
+            if viaSnapshot {
+                var updated = task
+                updated.due = later
+                try copy.synchronize([updated],scope:scope)
+            } else {
+                try copy.acceptExtension(task.id,due:later,authorized:true)
+            }
+            copy = try JSONDecoder().decode(StudentTaskState.self,from:JSONEncoder().encode(copy))
+            precondition(copy.reminders(at:now.addingTimeInterval(1800)).isEmpty)
+            precondition(copy.reminders(at:later).count == 1)
+            precondition(copy.reminders(at:later).isEmpty)
+        }
+        print("PASS changed deadline cancels snooze via snapshot and approval, new deadline fires once")
         var closed = task
         closed.closed = true
         try state.synchronize([closed],scope:scope)

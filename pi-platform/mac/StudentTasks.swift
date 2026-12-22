@@ -34,7 +34,14 @@ struct StudentTaskState: Codable {
     mutating func synchronize(_ snapshot: [Task], scope: StudentTaskScope) throws {
         guard scope == self.scope else { throw Failure.wrongAccount }
         guard Set(snapshot.map(\.id)).count == snapshot.count else { throw Failure.invalidTask }
-        for task in snapshot where task.closed { snoozed[task.id] = nil }
+        // A snooze belongs to one assignment and schedule, never to a later deadline.
+        let previous = Dictionary(uniqueKeysWithValues:tasks.map { ($0.id,$0) })
+        let unchanged = Set(snapshot.compactMap { task -> String? in
+            guard let old = previous[task.id], !task.closed, !old.closed,
+                  task.revision == old.revision, task.start == old.start, task.due == old.due else { return nil }
+            return task.id
+        })
+        snoozed = snoozed.filter { unchanged.contains($0.key) }
         tasks = snapshot
     }
 
@@ -65,8 +72,9 @@ struct StudentTaskState: Codable {
     mutating func acceptExtension(_ taskID: String, due: Date, authorized: Bool) throws {
         guard authorized else { throw Failure.permissionDenied }
         guard let index = tasks.firstIndex(where: { $0.id == taskID && !$0.closed }) else { throw Failure.invalidTask }
+        guard tasks[index].due != due else { return }
+        snoozed[taskID] = nil
         tasks[index].due = due
-        tasks[index].revision += 1
     }
 
     mutating func reminders(at now: Date) -> [Task] {
@@ -83,7 +91,7 @@ struct StudentTaskState: Codable {
 #if !STUDENT_STATE_ONLY
 extension Desk {
     var myIssues: [Remote] {
-        guard let snapshot = online, let api = api, snapshot.user == api.user else { return [] }
+        guard let snapshot = online, let api = api, !api.user.isEmpty, snapshot.user == api.user else { return [] }
         return snapshot.issues.filter {
             ($0.assignee_type == "member" || $0.assignee_type == "user") && $0.assignee_id == snapshot.user
         }
@@ -91,7 +99,7 @@ extension Desk {
 
     private var studentURL:URL { personalURL.deletingLastPathComponent().appendingPathComponent("student.json") }
     func studentEdit(_ edit:(inout StudentTaskState) throws -> Void) throws {
-        guard let api = api,let snapshot = online, snapshot.user == api.user else { throw Problem("请先连接团队。") }
+        guard let api = api,let snapshot = online, !api.user.isEmpty, snapshot.user == api.user else { throw Problem("请先连接团队。") }
         let scope = StudentTaskScope(server:api.origin.absoluteString,account:api.user,workspace:snapshot.space.id)
         var all = [StudentTaskState]()
         if FileManager.default.fileExists(atPath:studentURL.path) {

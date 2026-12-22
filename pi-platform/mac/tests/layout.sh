@@ -13,7 +13,7 @@ cat > "$out/Layout.app/Contents/Info.plist" <<'PLIST'
 <key>CFBundlePackageType</key><string>APPL</string>
 </dict></plist>
 PLIST
-swiftc -j 4 -D LAYOUT_TEST -target x86_64-apple-macos13 main.swift Library.swift Team.swift StudentTasks.swift Model.swift Personal.swift Workspace.swift PersonalView.swift Editor.swift Collaboration.swift LocalChat.swift History.swift Schedule.swift ImportView.swift ChatView.swift Experience.swift Research.swift tests/LayoutChecks.swift -o "$out/Layout.app/Contents/MacOS/MulticaPI"
+swiftc -j 4 -D LAYOUT_TEST -target x86_64-apple-macos13 main.swift Library.swift Team.swift StudentTasks.swift Model.swift Personal.swift Workspace.swift PersonalView.swift Editor.swift Collaboration.swift StudentView.swift LocalChat.swift History.swift Schedule.swift ImportView.swift ChatView.swift Experience.swift Research.swift tests/LayoutChecks.swift -o "$out/Layout.app/Contents/MacOS/MulticaPI"
 if [[ ${2:-} == --build-only ]]; then
   echo "$out/Layout.app/Contents/MacOS/MulticaPI"
   exit 0

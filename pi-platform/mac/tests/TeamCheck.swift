@@ -93,6 +93,25 @@ import Foundation
             try desk.studentEdit { try $0.snooze(mine.id,until:deadline.addingTimeInterval(60)) }
             desk.remindStudent(deadline.addingTimeInterval(61))
             precondition(desk.studentNotice.contains("Collect"))
+            desk.studentNotice = ""
+            guard let index = desk.online?.issues.firstIndex(where:{ $0.id == mine.id }) else { fatalError() }
+            desk.online?.issues[index].start_date = nil
+            desk.online?.issues[index].due_date = "2026-12-22"
+            let day = Calendar.current.date(from:DateComponents(year:2026,month:12,day:22))!
+            desk.remindStudent(day)
+            precondition(desk.studentNotice.contains("Collect"))
+            desk.studentNotice = ""
+            try desk.studentEdit { try $0.snooze(mine.id,until:day.addingTimeInterval(1800)) }
+            desk.online?.issues[index].due_date = "2026-12-25"
+            desk.remindStudent(day.addingTimeInterval(1800))
+            precondition(desk.studentNotice.isEmpty)
+            let newDue = Calendar.current.date(byAdding:.day,value:3,to:day)!
+            desk.remindStudent(newDue)
+            precondition(desk.studentNotice.contains("Collect"))
+            desk.studentNotice = ""
+            desk.remindStudent(newDue)
+            precondition(desk.studentNotice.isEmpty)
+            print("PASS persisted deadline extension 22 -> 25 suppresses old 00:30 snooze")
             try await desk.report(reviewText,issue:mine,status:"in_review")
             try await desk.report(reviewText,issue:mine,status:"in_review")
             let feedback = try await api.comments(mine,space:first)
