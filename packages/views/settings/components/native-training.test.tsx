@@ -28,6 +28,7 @@ it("clears the obsolete error after a successful feedback retry", async () => {
   }));
 
   renderWithI18n(<NativeTraining workspaceId="synthetic-workspace" />, { locale: "en" });
+  fireEvent.click(await screen.findByText("My feedback", { selector: "summary" }));
   const input = await screen.findByRole("textbox");
   fireEvent.change(input, { target: { value: "Feedback draft" } });
   fireEvent.click(screen.getByRole("button", { name: "Submit feedback" }));
@@ -60,7 +61,8 @@ it("shows the member's dates, milestones, status and history without loading a s
   for (const value of ["设计实验", "2026-03-01", "2026-09-02", "2028-06-01", "里程碑", "进行中", "待安排", "待开始", "数据已整理"]) {
     expect(screen.getByText(value)).toBeInTheDocument();
   }
-  expect(screen.getByText(/建议每周记录/)).toBeInTheDocument();
+  expect(screen.queryByText(/每周/)).toBeNull();
+  expect(container.querySelector("details[open]")).toBeNull();
   expect(container.querySelector("iframe")).toBeNull();
 });
 
@@ -69,6 +71,7 @@ it("drops the plan and unsent text when feedback is forbidden", async () => {
     .mockResolvedValueOnce(Response.json({ revision: 1, plan: { stage: "Synthetic" }, feedback: [] }))
     .mockResolvedValueOnce(new Response(null, { status: 403 })));
   renderWithI18n(<NativeTraining workspaceId="synthetic" />);
+  fireEvent.click(await screen.findByText("My feedback", { selector: "summary" }));
   fireEvent.change(await screen.findByRole("textbox"), { target: { value: "Private draft" } });
   fireEvent.click(screen.getByRole("button", { name: "Submit feedback" }));
   await screen.findByRole("alert");

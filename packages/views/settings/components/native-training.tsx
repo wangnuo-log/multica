@@ -106,40 +106,43 @@ function Personal({ ws, user }: { ws: string; user: string }) {
     {error && <p role="alert">{t(($) => $.training.error)} <button onClick={() => reload(generation + 1)}>{t(($) => $.training.retry)}</button></p>}
     {record && plan && <>
       <h2 className="font-semibold">{t(($) => $.training.plan)}{record.revision > 0 && ` · v${record.revision}`}</h2>
-      {!record.revision ? <p>{t(($) => $.training.empty)}</p> : <>
-        <dl className="grid gap-3">
-          {fields.map(([label, value]) => value && <div key={label}>
-            <dt className="text-sm text-muted-foreground">{label}</dt>
-            <dd className="whitespace-pre-wrap">{value}</dd>
-          </div>)}
-        </dl>
-        <dl className="grid gap-2 sm:grid-cols-3">
-          {dates.map(([label, value]) => <div key={label} className="rounded-md border border-surface-border p-3">
-            <dt className="text-sm text-muted-foreground">{label}</dt>
-            <dd>{value ? <time dateTime={value}>{value}</time> : t(($) => $.training.unscheduled)}</dd>
-          </div>)}
-        </dl>
-        {!!plan.steps?.length && <ul className="divide-y divide-surface-border">
-          {plan.steps.map((step, i) => <li key={i} className="flex flex-wrap items-center gap-2 py-2">
-            <span className="text-sm text-muted-foreground">
-              {step.kind === "milestone" ? t(($) => $.training.milestone) : t(($) => $.training.task)}
-            </span>
-            <span className="min-w-0 flex-1 basis-40">{step.title}</span>
-            {step.due ? <time dateTime={step.due}>{step.due}</time> : t(($) => $.training.unscheduled)}
-            <span className="rounded-md bg-muted px-2 py-1 text-sm">{statuses[step.status]}</span>
-          </li>)}
-        </ul>}
-      </>}
-      <p className="text-sm text-muted-foreground">{t(($) => $.training.weekly)}</p>
-      <TrainingFeedbackForm submit={submit} copy={{
-        label: t(($) => $.training.label), send: t(($) => $.training.send), pending: t(($) => $.training.pending),
-        success: t(($) => $.training.success), error: t(($) => $.training.error),
-      }} />
-      <h2 className="font-semibold">{t(($) => $.training.history)} · {record.feedback.length}</h2>
-      {!record.feedback.length && <p className="text-muted-foreground">{t(($) => $.training.noFeedback)}</p>}
-      {record.feedback.map((row, i) => <article key={i} className="whitespace-pre-wrap">
-        <time className="block text-muted-foreground">{row.created_at.slice(0, 16).replace("T", " ")}</time>{row.text}
-      </article>)}
+      {!record.revision && <p className="text-muted-foreground">{t(($) => $.training.empty)}</p>}
+      <dl className="grid gap-3">
+        {fields.map(([label, value]) => value && <div key={label}>
+          <dt className="text-sm text-muted-foreground">{label}</dt>
+          <dd className="whitespace-pre-wrap">{value}</dd>
+        </div>)}
+      </dl>
+      <dl className="grid gap-2 sm:grid-cols-3">
+        {dates.map(([label, value]) => <div key={label} className="rounded-md border border-surface-border p-3">
+          <dt className="text-sm text-muted-foreground">{label}</dt>
+          <dd>{value ? <time dateTime={value}>{value}</time> : t(($) => $.training.unscheduled)}</dd>
+        </div>)}
+      </dl>
+      {!!plan.steps?.length && <ul className="divide-y divide-surface-border">
+        {plan.steps.map((step, i) => <li key={i} className="flex flex-wrap items-center gap-2 py-2">
+          <span className="text-sm text-muted-foreground">
+            {step.kind === "milestone" ? t(($) => $.training.milestone) : t(($) => $.training.task)}
+          </span>
+          <span className="min-w-0 flex-1 basis-40">{step.title}</span>
+          {step.due ? <time dateTime={step.due}>{step.due}</time> : t(($) => $.training.unscheduled)}
+          <span className="rounded-md bg-muted px-2 py-1 text-sm">{statuses[step.status]}</span>
+        </li>)}
+      </ul>}
+      <details className="space-y-3 border-t pt-4">
+        <summary className="cursor-pointer font-medium">{t(($) => $.training.label)}</summary>
+        <TrainingFeedbackForm submit={submit} copy={{
+          label: t(($) => $.training.label), send: t(($) => $.training.send), pending: t(($) => $.training.pending),
+          success: t(($) => $.training.success), error: t(($) => $.training.error),
+        }} />
+      </details>
+      <details className="space-y-3">
+        <summary className="cursor-pointer font-medium">{t(($) => $.training.history)} · {record.feedback.length}</summary>
+        {!record.feedback.length && <p className="text-muted-foreground">{t(($) => $.training.noFeedback)}</p>}
+        {record.feedback.map((row, i) => <article key={i} className="whitespace-pre-wrap">
+          <time className="block text-muted-foreground">{row.created_at.slice(0, 16).replace("T", " ")}</time>{row.text}
+        </article>)}
+      </details>
     </>}
   </section>;
 }
