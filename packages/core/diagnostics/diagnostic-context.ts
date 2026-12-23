@@ -86,6 +86,7 @@ const WORKSPACE_ROUTES: readonly RoutePattern[] = [
   ["board"],
   ["achievements"],
   ["knowledge-graph"],
+  ["files"],
   ["calendar"],
   ["skills"],
   ["skills", ":id"],

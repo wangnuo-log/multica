@@ -49,6 +49,7 @@ const PAGE_KEYWORDS: Record<WorkspacePageKey, string[]> = {
   board: ["board", "dashboard", "invoices", "看板", "发票", "报销"],
   achievements: ["achievements", "outputs", "成果", "论文", "专利"],
   knowledgeGraph: ["graph", "wiki", "知识图谱", "关键词"],
+  files: ["files", "workspace", "工作区", "任务文件", "文件"],
   calendar: ["calendar", "meetings", "deadlines", "日历", "会议", "截止"],
   skills: ["skills", "library", "技能"],
   settings: ["settings", "config", "preferences", "设置", "配置"],
@@ -198,7 +199,7 @@ export function useRootModel(
   const navPages = useMemo<NavPage[]>(
     () =>
       NAV_PAGE_KEYS.filter((key) => (key !== "docs" || docsEnabled) &&
-        (piPages || (key !== "achievements" && key !== "knowledgeGraph"))).map((key) => ({
+        (piPages || (key !== "files" && key !== "achievements" && key !== "knowledgeGraph"))).map((key) => ({
         key,
         label: tNav(($) => $.nav[WORKSPACE_PAGES[key].navKey]),
         keywords: PAGE_KEYWORDS[key],

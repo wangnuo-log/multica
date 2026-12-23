@@ -29,6 +29,7 @@ const WORKSPACE_ROUTE_SEGMENTS = new Set([
   "board",
   "achievements",
   "knowledge-graph",
+  "files",
   "calendar",
   "usage",
   "issues",
