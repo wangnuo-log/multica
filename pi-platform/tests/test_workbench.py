@@ -21,7 +21,7 @@ class WorkbenchTests(unittest.TestCase):
         self.assertNotIn('data-open-meeting', gantt)
         self.assertIn('仅看我的任务', gantt)
         self.assertNotIn('href="/docs/results"', gantt)
-        self.assertIn('href="/workspace/calendar/overview"', todo)
+        self.assertNotIn('/calendar/overview', todo + gantt)
         self.assertIn('data-action="directory"', gantt)
 
     def test_preferences_are_scoped(self):

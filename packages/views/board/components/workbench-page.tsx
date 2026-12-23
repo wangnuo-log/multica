@@ -17,7 +17,6 @@ import { MemberReview } from "./member-review";
 import { KnowledgeReview } from "./knowledge-review";
 import { useWSEvent, useWSReconnect, useWSStatus } from "@multica/core/realtime";
 import { FinanceOverview } from "./finance-overview";
-import { useWorkspaceSlug, usesPiWorkspacePages } from "@multica/core/paths";
 import { UpcomingMeetings } from "./upcoming-meetings";
 import { PageHeader } from "../../layout/page-header";
 
@@ -160,18 +159,4 @@ function useAccessRevision() {
   useWSEvent("project:updated", invalidate);
   useWSEvent("project:deleted", invalidate);
   return { revision, status };
-}
-
-export function BoardFinance({ registration, overview }: { registration: boolean; overview: boolean }) {
-  const slug = useWorkspaceSlug();
-  const ws = useWorkspaceId();
-  const user = useAuthStore((state) => state.user?.id);
-  const { revision, status } = useAccessRevision();
-  if (!slug || !usesPiWorkspacePages(slug) || !ws || !user || status !== "connected") return null;
-  return (
-    <div key={JSON.stringify([ws, user, revision])} className="max-h-[45vh] space-y-2 overflow-auto px-5 pb-2">
-      {registration && <FinanceRegistration ws={ws} user={user} />}
-      {overview && <FinanceOverview ws={ws} user={user} />}
-    </div>
-  );
 }

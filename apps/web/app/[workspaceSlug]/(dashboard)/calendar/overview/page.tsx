@@ -1,6 +1,9 @@
+import { redirect } from "next/navigation";
 import { WorkbenchPage } from "@multica/views/board";
 
-export default function CalendarPage() {
+export default async function CalendarPage({ params }: { params: Promise<{ workspaceSlug: string }> }) {
+  const { workspaceSlug } = await params;
+  if (workspaceSlug === "workspace") redirect("/workspace/calendar");
   return (
     <WorkbenchPage
       registerAchievement={process.env.PI_KNOWLEDGE_REGISTER === "1"}
