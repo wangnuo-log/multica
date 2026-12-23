@@ -54,7 +54,7 @@ def named_tasks(parent):
 
 
 @contextmanager
-def archive_directory(root, workspace, issue, parts=(), *, create=False):
+def archive_directory(root, workspace, issue, parts=(), *, create=False, use_finder=True):
     # The configured root is a trusted mount point. Issue-controlled names
     # stay relative to opened directory descriptors, including during renames.
     segments = (str(UUID(workspace)), str(UUID(issue)), *parts)
@@ -69,7 +69,7 @@ def archive_directory(root, workspace, issue, parts=(), *, create=False):
     except OSError as exc:
         raise ArchiveUnavailable("任务归档根目录不可用。") from exc
     try:
-        folder = os.environ.get("PI_TASK_FINDER_FOLDER")
+        folder = os.environ.get("PI_TASK_FINDER_FOLDER") if use_finder else None
         if folder:
             # A dot selects the project mount itself, never a user path segment.
             if folder != ".":

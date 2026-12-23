@@ -54,6 +54,7 @@ import member_training  # noqa: E402
 import personal_calendar  # noqa: E402
 import project_gantt
 import task_detail
+import task_access
 import project_schedule  # noqa: E402
 import task_archive  # noqa: E402
 import chat_archive  # noqa: E402
@@ -887,36 +888,52 @@ class DashboardHandler(BaseHTTPRequestHandler):
             raw = query.get("path", "")
             parts = tuple(raw.split("/")) if raw else ()
             uploads = []
-            allowed_project = os.environ.get("PI_WORKSPACE_PROJECT")
-            accessible = (allowed_project and issue.get("project_id") == allowed_project
-                          and not issue.get("archived_at"))
+            allowed_project = issue.get("project_id")
+            legacy = allowed_project == os.environ.get("PI_WORKSPACE_PROJECT")
+            accessible = task_access.authorized(api_get, workspace_id, user, issue)
+            root = self.task_archive_root if legacy else (
+                task_access.PROJECTS / allowed_project if accessible else None)
+
+            def directory(parts):
+                return task_archive.archive_directory(root, workspace_id, issue_id, parts, use_finder=legacy)
+
+            def still_visible():
+                current = api_get("/api/issues/" + issue_id)
+                return (api_get("/api/me")["id"] == user and current.get("workspace_id") == workspace_id
+                        and current.get("id") == issue_id and current.get("project_id") == allowed_project
+                        and not current.get("archived_at") and not current.get("deleted_at")
+                        and (not accessible or task_access.authorized(api_get, workspace_id, user, current)))
+
             if project and project != issue.get("project_id"):
                 return self._json(404, {"error": "任务与项目不匹配。"})
             if any(not project_schedule.visible_name(part) for part in parts):
                 return self._json(404, {"error": "不可访问此文件。"})
             if not accessible and route != project_schedule.DETAIL:
                 return self._json(404, {"error": "此任务未启用工作目录。"})
-            if not self.task_archive_root or not accessible:
+            if not root or not accessible:
                 if route in (project_schedule.DOWNLOAD, project_schedule.PREVIEW) or parts:
                     return self._json(404, {"error": "该归档不可用。"})
                 entries, archive_status = [], "尚未配置任务归档。"
             elif route in (project_schedule.DOWNLOAD, project_schedule.PREVIEW):
                 if not parts:
                     raise personal_calendar.CalendarError("请选择要下载的文件。")
-                with task_archive.archive_directory(self.task_archive_root, workspace_id, issue_id,
-                                                    parts[:-1]) as fd:
+                with directory(parts[:-1]) as fd:
                     if route == project_schedule.PREVIEW:
                         if not parts[-1].lower().endswith(project_schedule.TEXT_TYPES):
                             return self._fail(415, "该类型仅支持下载。")
                         with task_archive.archive_file(fd, parts[-1]) as (stream, size):
                             page = project_schedule.preview(issue, parts, stream, size,
                                     {"project":project,"month":month,"mine":mine})
+                        if not still_visible():
+                            return self._json(403, {"error": "权限已变化。"})
                         return self._send(page.encode(), "text/html; charset=utf-8", with_body,
                                           extra_headers=(("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'"),))
+                    if not still_visible():
+                        return self._json(403, {"error": "权限已变化。"})
                     return self._download_task_file(fd, parts[-1], with_body)
             else:
                 try:
-                    with task_archive.archive_directory(self.task_archive_root, workspace_id, issue_id, parts) as fd:
+                    with directory(parts) as fd:
                         entries, archive_status = task_archive.list_entries(fd), ""
                         if parts == (task_archive.UPLOAD_DIRECTORY,):
                             entries = [item for item in entries if not item[0].startswith(task_archive.STAGING_PREFIX)]
@@ -930,12 +947,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     entries, archive_status = [], "尚无任务归档。"
             entries = [entry for entry in entries if project_schedule.visible_name(entry[0])]
             uploads = [row for row in uploads if project_schedule.visible_name(row[0])]
-
-            def still_visible():
-                current = api_get("/api/issues/" + issue_id)
-                return (api_get("/api/me")["id"] == user and current.get("workspace_id") == workspace_id
-                        and current.get("id") == issue_id and current.get("project_id") == issue.get("project_id")
-                        and not current.get("archived_at"))
 
             scope = ":".join((workspace_id, user, issue_id, allowed_project or ""))
             if route == project_schedule.TASK and query.get("listing") == "1":
@@ -958,7 +969,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             snapshots = {}
             for name in ("PROGRESS.md", "MEMORY.md"):
                 try:
-                    with task_archive.archive_directory(self.task_archive_root, workspace_id, issue_id, ()) as fd:
+                    with directory(()) as fd:
                         with task_archive.archive_file(fd, name) as (stream, size):
                             raw = stream.read(65536)
                             snapshots[name] = (raw.decode("utf-8", "replace"), size > len(raw))

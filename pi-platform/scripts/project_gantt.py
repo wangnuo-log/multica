@@ -5,7 +5,7 @@ import workbench
 import task_detail
 from html import escape
 import json
-import os
+import task_access
 from pathlib import Path
 from urllib.parse import quote
 from uuid import UUID
@@ -33,6 +33,7 @@ def render(projects, issues, project, mine, first, members, slug, user, now):
     for item in issues:
         if schedule.status(item) not in schedule.CANCELED:
             grouped[item.get("project_id")].append(item)
+    bound = task_access.bindings()
     result = []
     for key, row in sorted(projects.items(), key=lambda pair: (pair[0] is None, pair[1]["title"])):
         if project and project != key:
@@ -67,7 +68,7 @@ def render(projects, issues, project, mine, first, members, slug, user, now):
         dated = [t for t in pending if t[3] is not None]
         next_due = ("最近截止 " + (origin+timedelta(days=dated[0][3])).isoformat()
                     if dated else "截止日待定" if pending else "")
-        result.append(dict(archive=bool(key and key==os.environ.get("PI_WORKSPACE_PROJECT")), id=key or "none", name=escape(row["title"]) + ("（已归档）" if row.get("archived_at") else ""), tasks=tasks,
+        result.append(dict(archive=key in bound and not row.get("archived_at"), id=key or "none", name=escape(row["title"]) + ("（已归档）" if row.get("archived_at") else ""), tasks=tasks,
                            phase=pending[0][6] if pending else ("已完成" if tasks else "暂无任务"),
                            next=next_due, points=points, milestones=milestones,
                            unscheduled=[[label + " · %d 项" % len(ids), status, ids]
