@@ -17,7 +17,7 @@ import { MemberReview } from "./member-review";
 import { KnowledgeReview } from "./knowledge-review";
 import { useWSEvent, useWSReconnect, useWSStatus } from "@multica/core/realtime";
 import { FinanceOverview } from "./finance-overview";
-import { ResearchNav } from "./invoice-board-page";
+import { useWorkspaceSlug, usesPiWorkspacePages } from "@multica/core/paths";
 import { UpcomingMeetings } from "./upcoming-meetings";
 import { PageHeader } from "../../layout/page-header";
 
@@ -73,14 +73,7 @@ export function WorkbenchPage({ registerExpense = false, registerAchievement = f
   const ws = useWorkspaceId();
   const user = useAuthStore((state) => state.user?.id);
   const paths = useWorkspacePaths();
-  const [revision, invalidate] = useReducer((value: number) => value + 1, 0);
-  const status = useWSStatus();
-  useWSEvent("project:members_changed", invalidate);
-  useWSEvent("member:updated", invalidate);
-  useWSEvent("member:removed", invalidate);
-  useWSReconnect(invalidate);
-  useWSEvent("project:updated", invalidate);
-  useWSEvent("project:deleted", invalidate);
+  const { revision, status } = useAccessRevision();
   // A late response belongs only to the permission check that started it.
   // Keep the meeting subtree mounted so its authorized drafts survive.
   const accessKey = `${useId()}:${revision}:${status}`;
@@ -98,7 +91,6 @@ export function WorkbenchPage({ registerExpense = false, registerAchievement = f
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <ResearchNav active="overview" />
       <PageHeader>
         <h1 className="flex-1 font-medium">{t(($) => $.nav.calendar)}</h1>
         <a className="text-body hover:underline" href={paths.calendar()}>
@@ -154,6 +146,32 @@ export function WorkbenchPage({ registerExpense = false, registerAchievement = f
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+function useAccessRevision() {
+  const [revision, invalidate] = useReducer((value: number) => value + 1, 0);
+  const status = useWSStatus();
+  useWSEvent("project:members_changed", invalidate);
+  useWSEvent("member:updated", invalidate);
+  useWSEvent("member:removed", invalidate);
+  useWSReconnect(invalidate);
+  useWSEvent("project:updated", invalidate);
+  useWSEvent("project:deleted", invalidate);
+  return { revision, status };
+}
+
+export function BoardFinance({ registration, overview }: { registration: boolean; overview: boolean }) {
+  const slug = useWorkspaceSlug();
+  const ws = useWorkspaceId();
+  const user = useAuthStore((state) => state.user?.id);
+  const { revision, status } = useAccessRevision();
+  if (!slug || !usesPiWorkspacePages(slug) || !ws || !user || status !== "connected") return null;
+  return (
+    <div key={JSON.stringify([ws, user, revision])} className="max-h-[45vh] space-y-2 overflow-auto px-5 pb-2">
+      {registration && <FinanceRegistration ws={ws} user={user} />}
+      {overview && <FinanceOverview ws={ws} user={user} />}
     </div>
   );
 }

@@ -34,14 +34,11 @@ describe("PI workspace pages", () => {
   });
 });
 
-it("keeps all research destinations inside the same workspace", () => {
+it("does not repeat the app rail in the workbench", () => {
   const { container } = renderWithI18n(
     <WorkspaceSlugProvider slug="workspace"><PersonalCalendarPage /></WorkspaceSlugProvider>,
   );
-  expect(Array.from(container.querySelectorAll("nav a"), (a) => a.getAttribute("href"))).toEqual([
-    "/workspace/calendar", "/workspace/calendar/overview", "/workspace/board",
-    "/workspace/knowledge-graph", "/workspace/achievements", "/workspace/settings?tab=training",
-  ]);
+  expect(container.querySelector("nav")).toBeNull();
 });
 
 it("does not mount PI records in a different workspace", () => {
