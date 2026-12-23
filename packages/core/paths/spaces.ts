@@ -12,6 +12,7 @@ export type AppSpaceId =
   | "achievements"
   | "knowledge-graph"
   | "calendar"
+  | "files"
   | "docs"
   | "team"
   | "chat"
@@ -28,6 +29,7 @@ export const RAIL_SPACES: readonly RailSpaceId[] = [
   "achievements",
   "knowledge-graph",
   "calendar",
+  "files",
   "docs",
   "team",
   "chat",
@@ -45,6 +47,7 @@ const SPACE_BY_SEGMENT: Record<string, AppSpaceId> = {
   achievements: "achievements",
   "knowledge-graph": "knowledge-graph",
   calendar: "calendar",
+  files: "files",
   agents: "team",
   squads: "team",
   members: "team",

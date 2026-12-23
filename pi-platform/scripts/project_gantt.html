@@ -324,7 +324,7 @@
     return `<section class="pg-row" data-id="${p.id}"><div class="pg-grid">
       <div class="pg-left"><div class="pg-title">
         <button class="pg-name" data-action="toggle" aria-expanded="${open}" aria-controls="items-${p.id}">${p.name}</button>
-        ${p.archive && p.directories.length?'<button data-action="directory">项目工作区</button>':''}
+        ${p.archive && p.directories.length?`<a class="pg-related" target="_top" href="/${slug}/files?project=${p.id}">项目工作区</a>`:''}
         <details class="pg-more"><summary aria-label="${p.name}更多操作">⋯</summary><div>
           ${p.id==='none'?'':`<a class="pg-related" target="_top" href="/${slug}/projects/${p.id}">进入项目</a>`}<button data-action="list">查看任务列表</button><button data-action="hide">隐藏项目</button>
         </div></details></div>
@@ -345,12 +345,9 @@
   function inspect(p,key) {
     const task = key.startsWith('t'), phase = key.startsWith('p') && key!=='project';
     const e = (task?taskEntries(p):phases(p)).find(item=>item.key===key);
-    const title = e?.label || (key==='list'?'全部任务':key==='directory'?'项目工作区 · 任务文件':p.name);
+    const title = e?.label || (key==='list'?'全部任务':p.name);
     let html = `<p class="pg-context">${p.name}</p><h3 id="pg-subject">${title}</h3><p>${e?caption(e):p.phase+' · '+p.next}</p>`;
-    if(key==='directory') {
-      html+=taskEntries(p).filter(r=>p.directories.includes(r.uid)).map(r=>
-        `<a class="pg-related" href="/docs/projects/task?issue=${r.uid}&month=${month}&mine=${mine?'1':''}&project=${p.id}">${r.label} · 任务文件 ›</a>`).join('');
-    } else if(task) {
+    if(task) {
       const [uid,status,priority,assigned]=p.tasks[Number(key.slice(1))].slice(5);
       const iso=day=>day==null?'未设置':new Date(firstDay+day*86400000).toISOString().slice(0,10);
       const overdue=e.state!=='done' && e.due!=null && e.due<today;
@@ -362,7 +359,7 @@
         ${overdue?`<span class="pg-overdue">已逾期 ${today-e.due} 天</span>`:''}<span>${status}</span></div>
         <nav class="td-tabs" aria-label="任务信息"><button data-pane="details">任务详情</button><button data-pane="activity">进度动态</button><button data-pane="files">${p.directories.includes(uid)?'工作目录':'附件'}</button></nav>
         <section class="td-panel" aria-live="polite"></section>
-        <footer class="td-footer"><a target="_top" href="/${slug}/issues/${uid}">打开原任务 ↗</a>${p.directories.includes(uid)?`<a href="/docs/projects/task?issue=${uid}&month=${month}&mine=${mine?'1':''}&project=${p.id}">打开工作目录</a>`:''}</footer>`;
+        <footer class="td-footer"><a target="_top" href="/${slug}/issues/${uid}">打开原任务 ↗</a>${p.directories.includes(uid)?`<a target="_top" href="/${slug}/files?project=${p.id}&issue=${uid}">打开工作目录</a>`:''}</footer>`;
       body.innerHTML=html;
       const panel=body.querySelector('.td-panel');
       const buttons=body.querySelectorAll('[data-pane]');

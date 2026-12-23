@@ -211,7 +211,7 @@ describe("AppRail order", () => {
     renderRail();
     expect(railOrder()).toEqual(["chat", "work", "board", "calendar", "team", "autopilots"]);
     expect(useRailOrderStore.getState().order?.filter((id) =>
-      id !== "achievements" && id !== "knowledge-graph")).toEqual(order);
+      id !== "files" && id !== "achievements" && id !== "knowledge-graph")).toEqual(order);
   });
 
   // dnd-kit stops the release's click at the document without cancelling
@@ -263,6 +263,7 @@ describe("AppRail spaces", () => {
     renderRail();
 
     expect(link("/workspace/team-home")).toBeNull();
+    expect(link("/workspace/files")).toBeTruthy();
     expect(link("/workspace/achievements")).toBeTruthy();
     expect(link("/workspace/calendar")).toBeTruthy();
     expect(link("/workspace/knowledge-graph")).toHaveAttribute("aria-current", "page");

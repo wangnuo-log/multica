@@ -376,7 +376,7 @@ export function AppRail({
   const docsEnabled = useFeatureEnabled(DOCS_V1_FLAG, false);
   const visibleOrder = useMemo(
     () => order.filter((id) => (docsEnabled || id !== "docs") &&
-      (piPages || (id !== "knowledge-graph" && id !== "achievements"))),
+      (piPages || (id !== "files" && id !== "knowledge-graph" && id !== "achievements"))),
     [docsEnabled, order, piPages],
   );
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
@@ -418,6 +418,12 @@ export function AppRail({
       icon: routeIconForPath(p.board()),
       label: t(($) => $.rail.board),
       fullLabel: t(($) => $.nav.board),
+    },
+    files: {
+      href: p.files(),
+      icon: routeIconForPath(p.files()),
+      label: t(($) => $.rail.files),
+      fullLabel: t(($) => $.nav.files),
     },
     calendar: {
       href: p.calendar(),

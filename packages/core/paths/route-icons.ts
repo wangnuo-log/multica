@@ -64,6 +64,7 @@ export type NavLabelKey =
   | "achievements"
   | "knowledge_graph"
   | "calendar"
+  | "files"
   | "skills"
   | "settings";
 
@@ -85,6 +86,7 @@ export type WorkspacePageKey =
   | "achievements"
   | "knowledgeGraph"
   | "calendar"
+  | "files"
   | "skills"
   | "settings";
 
@@ -117,6 +119,7 @@ export const WORKSPACE_PAGES: Record<WorkspacePageKey, WorkspacePage> = {
   board: { segment: "board", icon: "BarChart3", navKey: "board" },
   achievements: { segment: "achievements", icon: "LayoutDashboard", navKey: "achievements" },
   knowledgeGraph: { segment: "knowledge-graph", icon: "Network", navKey: "knowledge_graph" },
+  files: { segment: "files", icon: "FolderKanban", navKey: "files" },
   calendar: { segment: "calendar", icon: "CalendarDays", navKey: "calendar" },
   skills: { segment: "skills", icon: "BookOpenText", navKey: "skills" },
   settings: { segment: "settings", icon: "Settings", navKey: "settings" },

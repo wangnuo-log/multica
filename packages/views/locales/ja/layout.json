@@ -1,4 +1,23 @@
 {
+  "browser": {
+    "projects": "Workspaces",
+    "search": "Search project workspaces",
+    "tree": "Task files",
+    "filter": "Filter expanded files",
+    "hint": "Select a file to preview",
+    "readonly": "Read only",
+    "empty": "No available workspaces",
+    "folder": "Empty folder",
+    "denied": "Access changed. Reload to continue.",
+    "missing": "Folder not synced or file moved",
+    "unsupported": "Preview unavailable for this file",
+    "large": "File exceeds 256 KiB",
+    "error": "Could not load files",
+    "retry": "Reload",
+    "loading": "Loading…",
+    "none": "No matching files",
+    "blank": "Empty file"
+  },
   "archiveReview": {
     "title": "添付一覧の確認（合成データ）",
     "scope": "対象",
@@ -178,6 +197,7 @@
     "views": "ビュー",
     "board": "経費精算",
     "achievements": "研究成果",
+    "files": "Workspaces",
     "knowledge_graph": "ナレッジグラフ",
     "calendar": "カレンダー",
     "docs": "ドキュメント"
@@ -273,6 +293,7 @@
     "autopilots": "自動化",
     "board": "経費精算",
     "achievements": "研究成果",
+    "files": "Workspaces",
     "knowledge_graph": "ナレッジグラフ",
     "calendar": "カレンダー",
     "switch_workspace": "ワークスペースを切り替え",

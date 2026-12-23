@@ -1,4 +1,23 @@
 {
+  "browser": {
+    "projects": "Workspaces",
+    "search": "Search project workspaces",
+    "tree": "Task files",
+    "filter": "Filter expanded files",
+    "hint": "Select a file to preview",
+    "readonly": "Read only",
+    "empty": "No available workspaces",
+    "folder": "Empty folder",
+    "denied": "Access changed. Reload to continue.",
+    "missing": "Folder not synced or file moved",
+    "unsupported": "Preview unavailable for this file",
+    "large": "File exceeds 256 KiB",
+    "error": "Could not load files",
+    "retry": "Reload",
+    "loading": "Loading…",
+    "none": "No matching files",
+    "blank": "Empty file"
+  },
   "archiveReview": {
     "title": "Вложения (тестовые данные)",
     "scope": "Область",
@@ -178,6 +197,7 @@
     "views": "Представления",
     "board": "Возмещение расходов",
     "achievements": "Достижения",
+    "files": "Workspaces",
     "knowledge_graph": "Граф знаний",
     "calendar": "Календарь",
     "docs": "Документы"
@@ -244,6 +264,7 @@
     "autopilots": "Авто",
     "board": "Возмещение расходов",
     "achievements": "Достижения",
+    "files": "Workspaces",
     "knowledge_graph": "Граф знаний",
     "calendar": "Календарь",
     "switch_workspace": "Сменить рабочее пространство",

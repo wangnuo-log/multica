@@ -1,4 +1,23 @@
 {
+  "browser": {
+    "projects": "Workspaces",
+    "search": "Search project workspaces",
+    "tree": "Task files",
+    "filter": "Filter expanded files",
+    "hint": "Select a file to preview",
+    "readonly": "Read only",
+    "empty": "No available workspaces",
+    "folder": "Empty folder",
+    "denied": "Access changed. Reload to continue.",
+    "missing": "Folder not synced or file moved",
+    "unsupported": "Preview unavailable for this file",
+    "large": "File exceeds 256 KiB",
+    "error": "Could not load files",
+    "retry": "Reload",
+    "loading": "Loading…",
+    "none": "No matching files",
+    "blank": "Empty file"
+  },
   "archiveReview": {
     "title": "Attachment inventory (synthetic data)",
     "scope": "Attachment scope",
@@ -178,6 +197,7 @@
     "views": "Views",
     "board": "Reimbursements",
     "achievements": "Achievements",
+    "files": "Workspaces",
     "knowledge_graph": "Knowledge Graph",
     "calendar": "Calendar",
     "docs": "Docs"
@@ -274,6 +294,7 @@
     "autopilots": "Auto",
     "board": "Reimbursements",
     "achievements": "Achievements",
+    "files": "Workspaces",
     "knowledge_graph": "Knowledge Graph",
     "calendar": "Calendar",
     "switch_workspace": "Switch workspace",

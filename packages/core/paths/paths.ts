@@ -89,6 +89,7 @@ function workspaceScoped(slug: string) {
     board: () => `${ws}/board`,
     achievements: () => `${ws}/achievements`,
     knowledgeGraph: () => `${ws}/knowledge-graph`,
+    files: () => `${ws}/files`,
     calendar: () => `${ws}/calendar`,
     docDetail: (id: string) => `${ws}/docs/${encode(id)}`,
     docHistory: (id: string) => `${ws}/docs/${encode(id)}/history`,
