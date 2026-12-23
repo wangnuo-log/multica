@@ -12,6 +12,8 @@ def header(active, slug, user, actions):
         '<a href="/docs/%s" data-tab="%s"%s>%s</a>' %
         (key, key, ' aria-current="page"' if key == active else "", title)
         for key, title in tabs)
+    if slug == "workspace":
+        actions = '<a target="_top" href="/workspace/calendar/overview">任务与会议</a>' + actions
     return f"""<header class="wb-header">
       <div class="wb-top"><h1>工作台</h1><div class="wb-actions">{actions}</div></div>
       <nav class="wb-tabs" aria-label="工作台视图" data-scope="{preference_key(slug, user)}">{links}</nav>

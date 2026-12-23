@@ -40,7 +40,7 @@ def render(projects, issues, project, mine, first, members, slug, user, now):
             continue
         if not grouped[key] and (mine or key is None):
             continue
-        tasks, points, milestones = [], [], []
+        tasks, points, milestones, directories = [], [], [], []
         unscheduled = defaultdict(list)
         for item in sorted(grouped[key], key=lambda x: x.get("due_date") or "9999-12-31"):
             start, due = [(d-origin).days if d else None for d in schedule.dates(item)]
@@ -50,6 +50,8 @@ def render(projects, issues, project, mine, first, members, slug, user, now):
                      members.get(item["assignee_id"], "工作区成员"))
             label = escape(((item.get("identifier") or "") + " " + item["title"]).strip())
             uid = str(UUID(item["id"]))
+            if item.get("_directory"):
+                directories.append(uid)
             index = len(tasks)
             tasks.append([label, escape(owner), start, due, status, uid,
                           escape(task_detail.workflow(item)),
@@ -68,7 +70,7 @@ def render(projects, issues, project, mine, first, members, slug, user, now):
         dated = [t for t in pending if t[3] is not None]
         next_due = ("最近截止 " + (origin+timedelta(days=dated[0][3])).isoformat()
                     if dated else "截止日待定" if pending else "")
-        result.append(dict(archive=key in bound and not row.get("archived_at"), id=key or "none", name=escape(row["title"]) + ("（已归档）" if row.get("archived_at") else ""), tasks=tasks,
+        result.append(dict(directories=directories, archive=key in bound and not row.get("archived_at"), id=key or "none", name=escape(row["title"]) + ("（已归档）" if row.get("archived_at") else ""), tasks=tasks,
                            phase=pending[0][6] if pending else ("已完成" if tasks else "暂无任务"),
                            next=next_due, points=points, milestones=milestones,
                            unscheduled=[[label + " · %d 项" % len(ids), status, ids]
@@ -78,8 +80,7 @@ def render(projects, issues, project, mine, first, members, slug, user, now):
                   pref=workbench.preference_key(slug, user))
     data = json.dumps(config, ensure_ascii=False).replace("<", "\\u003c")
     checked = " checked" if mine else ""
-    actions = (f'<label><input id="scope" type="checkbox"{checked}>仅看我的任务</label>'
-               '<a href="/docs/results">历史成果</a>')
+    actions = f'<label><input id="scope" type="checkbox"{checked}>仅看我的任务</label>'
     template = Path(__file__).with_name("project_gantt.html").read_text(encoding="utf8")
     return (template.replace("/*WORKBENCH_STYLE*/", workbench.STYLE)
             .replace("<!--WORKBENCH_HEADER-->", workbench.header("projects", slug, user, actions))

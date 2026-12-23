@@ -877,6 +877,18 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 if not project:
                     projects[None] = {"title": "未分配项目"}
                 issues = project_schedule.load_issues(api_get, workspace_id, projects, project, user if mine else "")
+                # Only offer directory navigation for authorized tasks. Recheck
+                # against live membership on every directory and file request.
+                from functools import lru_cache
+                @lru_cache(maxsize=None)
+                def project_access(path):
+                    return api_get(path)
+
+                for item in issues:
+                    try:
+                        item["_directory"] = task_access.authorized(project_access, workspace_id, user, item)
+                    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+                        item["_directory"] = False
                 html = project_gantt.render(projects, issues, project, mine, first, members,
                                             workspace["slug"], user, personal_calendar.today())
                 return self._send(html.encode(), "text/html; charset=utf-8", with_body)
