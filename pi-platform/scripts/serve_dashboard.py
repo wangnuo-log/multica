@@ -55,6 +55,7 @@ import personal_calendar  # noqa: E402
 import project_gantt
 import task_detail
 import task_access
+import workspace_browser  # noqa: E402
 import project_schedule  # noqa: E402
 import task_archive  # noqa: E402
 import chat_archive  # noqa: E402
@@ -674,6 +675,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if detail and method not in ("GET", "POST"):
             return self._fail(405, "method not allowed")
         meeting_write = (detail and method == "POST") or schedule_write or (path == personal_calendar.API and not meeting_list)
+        if path == project_schedule.BROWSE and method != "GET":
+            return self._fail(405, "method not allowed")
         schedule = path in project_schedule.ROUTES
         feature = "项目排期" if schedule else "个人日历"
         if chat:
@@ -721,6 +724,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
         if chat:
             return chat_archive.handle(self, path, api_get, workspace_id, user_id, with_body)
+        if path == project_schedule.BROWSE:
+            return workspace_browser.handle(self, api_get, workspace_id, user_id)
         if schedule:
             return self._schedule_route(path, api_get, workspace, user_id, with_body, members)
 
@@ -1650,6 +1655,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def log_message(self, fmt, *args):
+        if getattr(self, "path", "").startswith(project_schedule.BROWSE):
+            return
         print("%s - %s" % (self.address_string(), fmt % args), flush=True)
 
 

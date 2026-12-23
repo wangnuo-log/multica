@@ -15,7 +15,8 @@ TASK = "/docs/projects/task"
 DOWNLOAD = "/docs/projects/file"
 DETAIL = "/docs/projects/detail"
 PREVIEW = "/docs/projects/preview"
-ROUTES = {PAGE, TASK, DOWNLOAD, DETAIL, PREVIEW}
+BROWSE = "/docs/projects/browse"
+ROUTES = {BROWSE, PAGE, TASK, DOWNLOAD, DETAIL, PREVIEW}
 TEXT_TYPES = (".py",".r",".rmd",".sh",".js",".ts",".sql",".nf",".md",".txt",".yaml",".yml",
               ".json",".csv",".tsv",".log",".toml",".ipynb",".html",".xml",".css",".wdl",".smk")
 NAMES = dict(zip(("01_raw","02_references","03_scripts","04_processed","05_results","06_figures",
