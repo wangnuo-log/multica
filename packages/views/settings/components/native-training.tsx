@@ -11,7 +11,7 @@ type RecordData = {
   plan: {
     stage?: string; role?: string; description?: string; objectives?: string;
     proposal?: string; review?: string; graduation?: string;
-    steps?: { title: string; due: string; status: string }[];
+    steps?: { kind: "milestone" | "task"; title: string; due: string; status: "todo" | "doing" | "done" }[];
   };
   feedback: { text: string; created_at: string }[];
 };
@@ -79,23 +79,58 @@ function Personal({ ws, user }: { ws: string; user: string }) {
     await read().catch((e) => { setError(true); throw e; });
   }
   const plan = record?.plan;
-  return <section className="grid gap-5 break-words">
-    <details>
-      <summary className="cursor-pointer underline">{t(($) => $.training.legacy)}</summary>
-      <iframe loading="lazy" title={t(($) => $.training.legacy)} className="h-[65dvh] w-full border-0"
-        src={"/docs/members/training?embedded=1&workspace_id=" + encodeURIComponent(ws)} />
-    </details>
+  const fields = [
+    [t(($) => $.training.role), plan?.role],
+    [t(($) => $.training.description), plan?.description],
+    [t(($) => $.training.stage), plan?.stage],
+    [t(($) => $.training.objectives), plan?.objectives],
+  ];
+  const dates = [
+    [t(($) => $.training.proposal), plan?.proposal],
+    [t(($) => $.training.review), plan?.review],
+    [t(($) => $.training.graduation), plan?.graduation],
+  ];
+  const statuses = {
+    todo: t(($) => $.training.todo),
+    doing: t(($) => $.training.doing),
+    done: t(($) => $.training.done),
+  };
+  return <section className="grid min-w-0 gap-5 [overflow-wrap:anywhere]">
+    {!record && !error && <p role="status">{t(($) => $.training.loading)}</p>}
     {error && <p role="alert">{t(($) => $.training.error)} <button onClick={() => reload(generation + 1)}>{t(($) => $.training.retry)}</button></p>}
     {record && plan && <>
-      <h2 className="font-semibold">{t(($) => $.training.plan)} · {record.revision}</h2>
-      {!record.revision && <p>{t(($) => $.training.empty)}</p>}
-      <p className="whitespace-pre-wrap">{[plan.role, plan.description, plan.stage, plan.objectives].filter(Boolean).join("\n")}</p>
-      <ul>{plan.steps?.map((step, i) => <li key={i}>{step.title} · {step.due} · {step.status}</li>)}</ul>
+      <h2 className="font-semibold">{t(($) => $.training.plan)}{record.revision > 0 && ` · v${record.revision}`}</h2>
+      {!record.revision ? <p>{t(($) => $.training.empty)}</p> : <>
+        <dl className="grid gap-3">
+          {fields.map(([label, value]) => value && <div key={label}>
+            <dt className="text-sm text-muted-foreground">{label}</dt>
+            <dd className="whitespace-pre-wrap">{value}</dd>
+          </div>)}
+        </dl>
+        <dl className="grid gap-2 sm:grid-cols-3">
+          {dates.map(([label, value]) => <div key={label} className="rounded-md border border-surface-border p-3">
+            <dt className="text-sm text-muted-foreground">{label}</dt>
+            <dd>{value ? <time dateTime={value}>{value}</time> : t(($) => $.training.unscheduled)}</dd>
+          </div>)}
+        </dl>
+        {!!plan.steps?.length && <ul className="divide-y divide-surface-border">
+          {plan.steps.map((step, i) => <li key={i} className="flex flex-wrap items-center gap-2 py-2">
+            <span className="text-sm text-muted-foreground">
+              {step.kind === "milestone" ? t(($) => $.training.milestone) : t(($) => $.training.task)}
+            </span>
+            <span className="min-w-0 flex-1 basis-40">{step.title}</span>
+            {step.due ? <time dateTime={step.due}>{step.due}</time> : t(($) => $.training.unscheduled)}
+            <span className="rounded-md bg-muted px-2 py-1 text-sm">{statuses[step.status]}</span>
+          </li>)}
+        </ul>}
+      </>}
+      <p className="text-sm text-muted-foreground">{t(($) => $.training.weekly)}</p>
       <TrainingFeedbackForm submit={submit} copy={{
         label: t(($) => $.training.label), send: t(($) => $.training.send), pending: t(($) => $.training.pending),
         success: t(($) => $.training.success), error: t(($) => $.training.error),
       }} />
       <h2 className="font-semibold">{t(($) => $.training.history)} · {record.feedback.length}</h2>
+      {!record.feedback.length && <p className="text-muted-foreground">{t(($) => $.training.noFeedback)}</p>}
       {record.feedback.map((row, i) => <article key={i} className="whitespace-pre-wrap">
         <time className="block text-muted-foreground">{row.created_at.slice(0, 16).replace("T", " ")}</time>{row.text}
       </article>)}

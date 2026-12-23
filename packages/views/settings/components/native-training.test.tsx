@@ -42,3 +42,36 @@ it("clears the obsolete error after a successful feedback retry", async () => {
   expect(input).toHaveValue("");
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+it("shows the member's dates, milestones, status and history without loading a second training page", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+    revision: 3,
+    plan: {
+      stage: "研究阶段", objectives: "设计实验", proposal: "2026-03-01", review: "2026-09-02",
+      graduation: "2028-06-01", steps: [
+        { kind: "milestone", title: "提交方案", due: "2026-03-04", status: "doing" },
+        { kind: "task", title: "复核", due: "", status: "todo" },
+      ],
+    },
+    feedback: [{ text: "数据已整理", created_at: "2026-03-02T09:00:00+08:00" }],
+  })));
+  const { container } = renderWithI18n(<NativeTraining workspaceId="synthetic" />, { locale: "zh-Hans" });
+  await screen.findByText("研究阶段");
+  for (const value of ["设计实验", "2026-03-01", "2026-09-02", "2028-06-01", "里程碑", "进行中", "待安排", "待开始", "数据已整理"]) {
+    expect(screen.getByText(value)).toBeInTheDocument();
+  }
+  expect(screen.getByText(/建议每周记录/)).toBeInTheDocument();
+  expect(container.querySelector("iframe")).toBeNull();
+});
+
+it("drops the plan and unsent text when feedback is forbidden", async () => {
+  vi.stubGlobal("fetch", vi.fn()
+    .mockResolvedValueOnce(Response.json({ revision: 1, plan: { stage: "Synthetic" }, feedback: [] }))
+    .mockResolvedValueOnce(new Response(null, { status: 403 })));
+  renderWithI18n(<NativeTraining workspaceId="synthetic" />);
+  fireEvent.change(await screen.findByRole("textbox"), { target: { value: "Private draft" } });
+  fireEvent.click(screen.getByRole("button", { name: "Submit feedback" }));
+  await screen.findByRole("alert");
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.queryByText("Synthetic")).toBeNull();
+});
