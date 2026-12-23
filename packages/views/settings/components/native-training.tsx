@@ -43,6 +43,7 @@ function Personal({ ws, user }: { ws: string; user: string }) {
     }
     const data: RecordData = await response.json();
     if (!current() || signal?.aborted || !data.plan || !Array.isArray(data.feedback)) throw new Error();
+    setError(false);
     setRecord(data);
     return data;
   }
