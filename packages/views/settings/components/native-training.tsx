@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuthStore } from "@multica/core/auth";
 import { useT } from "../../i18n";
 import { sessionMarker } from "../../board/components/use-private-review";
@@ -35,14 +35,21 @@ function Personal({ ws, user }: { ws: string; user: string }) {
     setError(true);
     return false;
   }
+  const accessEpoch = useRef(0);
+  function clearAccess() {
+    accessEpoch.current++;
+    setRecord(undefined);
+    setError(true);
+  }
   async function read(signal?: AbortSignal) {
+    const epoch = accessEpoch.current;
     const response = await fetch(path, { headers, cache: "no-store", redirect: "error", signal });
     if (!response.ok) {
-      if (response.status === 403 || response.status === 401) setRecord(undefined);
+      if (response.status === 403 || response.status === 401) clearAccess();
       throw new Error();
     }
     const data: RecordData = await response.json();
-    if (!current() || signal?.aborted || !data.plan || !Array.isArray(data.feedback)) throw new Error();
+    if (epoch !== accessEpoch.current || !current() || signal?.aborted || !data.plan || !Array.isArray(data.feedback)) throw new Error();
     setError(false);
     setRecord(data);
     return data;
@@ -72,8 +79,7 @@ function Personal({ ws, user }: { ws: string; user: string }) {
       method: "PUT", body: JSON.stringify(input), cache: "no-store", redirect: "error",
     });
     if (res.status === 403 || res.status === 401) {
-      setRecord(undefined);
-      setError(true);
+      clearAccess();
     }
     if (!res.ok || (await res.json()).id !== input.id || !current()) throw new Error();
     await read().catch((e) => { setError(true); throw e; });
