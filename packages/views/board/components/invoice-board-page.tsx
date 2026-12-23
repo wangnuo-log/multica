@@ -9,7 +9,7 @@ export function ResearchNav({ active }: { active: string }) {
   const { t } = useT("layout");
   if (!slug || !usesPiWorkspacePages(slug)) return null;
   const p = paths.workspace(slug);
-  const links = [
+  const links: [string, string][] = [
     [p.calendar(), t(($) => $.nav.calendar)],
     [p.calendar() + "/overview", t(($) => $.research.overview)],
     [p.board(), t(($) => $.nav.board)],
