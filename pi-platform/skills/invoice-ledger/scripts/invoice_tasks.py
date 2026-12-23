@@ -30,6 +30,14 @@ ARCHIVE_MONTH = re.compile(r"\d{4}\.(?:0[1-9]|1[0-2])|未识别日期")
 SAFE_FILENAME = re.compile(r"[^\\/\x00-\x1f]+\.pdf", re.IGNORECASE)
 
 
+class WorkflowMappingError(ValueError):
+    """The private project has no unambiguous reimbursement mapping."""
+
+
+class WorkflowChanged(ValueError):
+    """The mapping changed while records were being read."""
+
+
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -198,19 +206,27 @@ class FinanceTasks:
                 self.fetch("/api/issues/" + issue_id, "PUT", update)
         return {"ok": True}
 
-    def statuses(self, project):
+    def statuses(self, project, strict=False):
         workflow_id = project.get("workflow_id")
         if not workflow_id:
-            raise ValueError("请先为报销项目绑定「财务报销」工作流")
+            raise WorkflowMappingError("请先为报销项目绑定「财务报销」工作流")
         workflow = self.fetch("/api/issue-workflows/" + str(UUID(workflow_id)))
         catalog = self.fetch("/api/issue-statuses")
         if isinstance(catalog, dict):
             catalog = catalog["statuses"]
         entries = {item["key"]: item for item in catalog}
         steps = {step["status_key"] for step in workflow["steps"]}
+        if strict:
+            names = [entries[key]["name"] for key in steps if key in entries]
+            if (len(entries) != len(catalog) or len(steps) != len(workflow["steps"])
+                    or not steps.issubset(entries) or any(not isinstance(k, str) or not k.strip() for k in steps)
+                    or any(names.count(label) != 1 for label in STATUS_CATEGORIES)
+                    or any(key in steps and entries.get(key, {}).get("name") != label
+                           for key, label in BUILTIN_STATUSES.items())):
+                raise WorkflowMappingError("报销工作流状态映射不唯一")
         statuses = {entries[key]["name"]: key for key in steps if key in entries}
         if set(STATUS_CATEGORIES) - statuses.keys():
-            raise ValueError("报销项目缺少开票状态，请绑定「财务报销」工作流")
+            raise WorkflowMappingError("报销项目缺少开票状态，请绑定「财务报销」工作流")
         return {name: statuses[name] for name in STATUS_CATEGORIES}
 
     def issues(self):
@@ -230,8 +246,11 @@ class FinanceTasks:
             if not batch:
                 raise OSError("Multica 报销任务分页异常")
 
-    def records(self, properties=None):
-        statuses = self.statuses(self.project())
+    def records(self, properties=None, strict=False):
+        statuses = self.statuses(self.project(), strict=strict)
+        return self._records_for_statuses(statuses, properties)
+
+    def _records_for_statuses(self, statuses, properties=None):
         properties = properties or InvoiceProperties(self.fetch)
         reverse = {**BUILTIN_STATUSES, **{key: name for name, key in statuses.items()}}
         records, vouchers = {}, set()
@@ -261,13 +280,76 @@ class FinanceTasks:
                 row["报销情况"] = "不可报销"
                 row["报销金额"] = 0.0 if row["票面金额"] is not None else None
                 row["不可报销金额"] = row["票面金额"]
-                row["不可报销原因"] = row["不可报销原因"] or "商家/平台无法开票（待补充）"
+                row["不可报销原因"] = row.get("不可报销原因") or "商家/平台无法开票（待补充）"
             elif row["票面金额"] is not None and row["报销金额"] is None and row["不可报销金额"] is None:
                 blocked = row["报销情况"] == "不可报销"
                 row["报销金额"] = 0.0 if blocked else row["票面金额"]
                 row["不可报销金额"] = row["票面金额"] if blocked else 0.0
             records[serial] = (row, {**issue, "voucher_id": voucher_id})
         return records, statuses
+
+    def _require_preflight(self, workspace, viewer):
+        if not viewer or workspace != self.workspace_id:
+            raise PermissionError
+        self.for_viewer((viewer, self.project_id))
+        if self.viewer[1] not in ("owner", "admin"):
+            raise PermissionError
+        members = self.fetch("/api/projects/" + self.project_id + "/members")["members"]
+        if not any(m.get("user_id") == viewer and m.get("project_id") == self.project_id
+                   for m in members):
+            raise PermissionError
+
+    def preflight(self, workspace, viewer, *, overview=False):
+        """Read only. Report possible repeats, never identifiers or ledger values."""
+        self._require_preflight(workspace, viewer)
+        initial = self.project()
+        statuses = self.statuses(initial, strict=overview)
+        records, _ = self._records_for_statuses(statuses)
+        stages = {"待开票": "pending", "已开票": "issued", "提交报销": "submitted",
+                  "已报销": "reimbursed", "无法开票": "unavailable"}
+        mapping = {**BUILTIN_STATUSES, **{key: name for name, key in statuses.items()}}
+        workflow = dict.fromkeys((*stages.values(), "unmapped"), 0)
+        from invoice_ledger import _alt_key, _manual_key
+        seen_numbers, seen_files, seen_manual = set(), set(), set()
+        counts = {"records": len(records), "by_number": 0, "by_file": 0, "by_manual": 0}
+        for serial in sorted(records):
+            row, issue = records[serial]
+            if issue.get("workspace_id") != workspace:
+                raise PermissionError
+            if overview:
+                # Never silently inherit a stale status from the embedded legacy row.
+                workflow[stages.get(mapping.get(issue["status"]), "unmapped")] += 1
+            number = str(row.get("发票号码") or "")
+            if number == "未识别":
+                number = ""
+            filename = Path(row.get("凭证文件") or "").name
+            total = row.get("票面金额")
+            file_key = _alt_key(filename, row.get("开票日期"), total)
+            manual_key = _manual_key(row.get("所属项目"), row.get("报销内容"), total)
+            if number:
+                counts["by_number"] += int(number in seen_numbers)
+                seen_numbers.add(number)
+            elif filename:
+                counts["by_file"] += int(file_key in seen_files)
+            else:
+                counts["by_manual"] += int(manual_key in seen_manual)
+            seen_files.add(file_key)
+            seen_manual.add(manual_key)
+        if overview:
+            self._require_preflight(workspace, viewer)
+            current = self.project()
+            if initial["workflow_id"] != current.get("workflow_id"):
+                raise WorkflowChanged
+            try:
+                latest = self.statuses(current, strict=True)
+            except WorkflowMappingError as exc:
+                # The initial mapping was valid. Diagnose the new configuration
+                # only on a fresh scan, never against the previous task set.
+                raise WorkflowChanged from exc
+            if statuses != latest:
+                raise WorkflowChanged
+            counts["workflow"] = workflow
+        return counts
 
     def voucher(self, value):
         relative = Path(value)

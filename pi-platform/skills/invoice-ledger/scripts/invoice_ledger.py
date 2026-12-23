@@ -517,6 +517,45 @@ def cmd_extract(a):
     print(json.dumps(out, ensure_ascii=False, indent=2))
 
 
+def expense_row(a, f, next_no, project, content, arch):
+    date = f.get("开票日期")
+    month = date[:7].replace("-", ".") if date else "未识别日期"
+    no = f.get("发票号码")
+    total = f.get("价税合计")
+    bad = bool(a.not_reimbursable)
+    notes = []
+    if not arch:
+        notes.append(PENDING_NOTE)
+    if not f.get("可信"):
+        notes.append("待人工复核：" + "、".join(f.get("缺失字段") or []))
+    if f.get("识别方式") == "ocr":
+        notes.append("待人工复核：OCR 识别，请核对金额与日期")
+    row = {
+        "序号": next_no,
+        "报销申请人": a.applicant or "待确认",
+        "所属项目": project,
+        "类目": normalize_category(a.category) or normalize_category(f.get("类目")) or "其他",
+        "归档月份": month,
+        "开票日期": date or "未识别",
+        "记录时间": _stamp(),
+        "报销内容": content,
+        "销售方": f.get("销售方") or "未识别",
+        "发票号码": no or "未识别",
+        "票面金额": total,
+        "报销金额": (0.0 if bad else total) if total is not None else None,
+        "不可报销金额": (total if bad else 0.0) if total is not None else None,
+        "报销情况": "不可报销" if bad else "可报销",
+        "开票状态": "已开票" if arch else "待开票",
+        "不可报销原因": a.not_reimbursable or "",
+        "提交批次": a.batch or "",
+        "提交日期": "",
+        "到账日期": "",
+        "凭证文件": arch,
+        "备注": mask("；".join(notes)),
+    }
+    return row
+
+
 def cmd_add(a):
     root = a.root
     ledger = a.ledger or os.path.join(root, "报销台账.xlsx")
@@ -573,38 +612,8 @@ def cmd_add(a):
         month = date[:7].replace("-", ".") if date else "未识别日期"
         proj_dir = os.path.join(root, safe_dirname(project))
         arch = archive_copy(f["文件"], proj_dir, month) if f.get("文件") and os.path.exists(f["文件"]) else (f.get("文件") or "")
-        total = f.get("价税合计")
-        bad = bool(a.not_reimbursable)
-        notes = []
-        if not arch:
-            notes.append(PENDING_NOTE)
-        if not f.get("可信"):
-            notes.append("待人工复核：" + "、".join(f.get("缺失字段") or []))
-        if f.get("识别方式") == "ocr":
-            notes.append("待人工复核：OCR 识别，请核对金额与日期")
-        row = {
-            "序号": next_no,
-            "报销申请人": a.applicant or "待确认",
-            "所属项目": project,
-            "类目": normalize_category(a.category) or normalize_category(f.get("类目")) or "其他",
-            "归档月份": month,
-            "开票日期": date or "未识别",
-            "记录时间": _stamp(),
-            "报销内容": content,
-            "销售方": f.get("销售方") or "未识别",
-            "发票号码": no or "未识别",
-            "票面金额": total,
-            "报销金额": (0.0 if bad else total) if total is not None else None,
-            "不可报销金额": (total if bad else 0.0) if total is not None else None,
-            "报销情况": "不可报销" if bad else "可报销",
-            "开票状态": "已开票" if arch else "待开票",
-            "不可报销原因": a.not_reimbursable or "",
-            "提交批次": a.batch or "",
-            "提交日期": "",
-            "到账日期": "",
-            "凭证文件": arch,
-            "备注": mask("；".join(notes)),
-        }
+        row = expense_row(a, f, next_no, project, content, arch)
+        notes = row["备注"]
         r = ws.max_row + 1
         for name, val in row.items():
             c = ws.cell(r, COL[name], val)

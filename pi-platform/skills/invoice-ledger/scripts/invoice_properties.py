@@ -62,7 +62,8 @@ class InvoiceProperties:
             if not field or field["type"] != kind:
                 raise ValueError("报销项目缺少 %s 类型的任务属性「%s」" % (kind, name))
             self.definitions[name] = field
-        options = self.definitions["类目"]["config"]["options"]
+        # The Go API omits options for an empty select.
+        options = self.definitions["类目"]["config"].get("options", [])
         self.category_ids = {option["name"]: option["id"] for option in options}
         self.category_names = {option["id"]: option["name"] for option in options}
 

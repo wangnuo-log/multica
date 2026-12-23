@@ -8,8 +8,8 @@ from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills/invoice-ledger/scripts"))
 import invoice_dashboard as board
-from invoice_properties import FIELDS
-from invoice_tasks import FinanceTasks, STATUS_CATEGORIES
+from invoice_properties import FIELDS, InvoiceProperties
+from invoice_tasks import FinanceTasks, STATUS_CATEGORIES, WorkflowChanged, WorkflowMappingError
 
 
 class FinanceEditTests(unittest.TestCase):
@@ -26,6 +26,15 @@ class FinanceEditTests(unittest.TestCase):
                      "status": "待开票", "properties": {"金额": 10, "报销金额": 10, "不可报销金额": 0}}
         self.writes = []
 
+    def test_empty_select_omitted_by_go(self):
+        definitions = self.fetch("/api/properties")
+        category = next(f for f in definitions["properties"] if f["name"] == "类目")
+        category["config"] = {}
+        fields = InvoiceProperties(lambda path: definitions)
+        self.assertEqual(fields.category_names, {})
+        with self.assertRaises(ValueError):
+            fields.values({"类目": "未知"}, "")
+
     def fetch(self, path, method="GET", payload=None):
         if method != "GET":
             self.writes.append(payload)
@@ -39,7 +48,7 @@ class FinanceEditTests(unittest.TestCase):
             return self.item
         if path.startswith("/api/projects/"):
             return {"workspace_id": self.workspace, "id": self.project, "visibility": "private",
-                    "workflow_id": str(uuid4())}
+                    "workflow_id": self.project}
         if path == "/api/me":
             return {"id": self.user}
         if path.endswith("/members"):
@@ -63,6 +72,222 @@ class FinanceEditTests(unittest.TestCase):
         items[0]["edit"] = {"id": self.issue, "revision": self.item["revision"],
                             "admin": self.service.can_edit_amount()}
         return board.build_records(items, "sample", finance=True)
+
+    def test_preflight_project_gate(self):
+        from unittest.mock import patch
+
+        def run():
+            return self.service.preflight(self.workspace, self.user)
+
+        with patch.object(self.service, "_records_for_statuses") as records:
+            with self.assertRaises(PermissionError):
+                run()
+            self.role = "owner"
+            with self.assertRaises(PermissionError):
+                self.service.preflight(str(uuid4()), self.user)
+            with self.assertRaises(PermissionError):
+                self.service.preflight(self.workspace, str(uuid4()))
+            for state in ("archived", "public", "unjoined"):
+                def lookup(path):
+                    if path == "/api/projects/" + self.project + "/members":
+                        return {"members": []}
+                    value = self.fetch(path)
+                    if path == "/api/projects/" + self.project:
+                        if state == "archived":
+                            value["archived_at"] = "2026-01-01"
+                        if state == "public":
+                            value["visibility"] = "workspace"
+                    return value
+
+                with patch.object(self.service, "fetch", lookup), self.assertRaises(PermissionError):
+                    run()
+            records.assert_not_called()
+
+    def test_preflight_read_only(self):
+        self.role = "admin"
+        issues = []
+        for serial, (number, filename) in enumerate([
+                ("A", "x.pdf"), ("A", "y.pdf"), ("B", "x.pdf"),
+                ("", "other/x.pdf"), ("", ""), ("", "")], 1):
+            row = {"序号": serial, "报销内容": "hidden" if not filename else str(serial),
+                   "凭证文件": filename, "开票状态": "待开票", "报销情况": "可报销"}
+            props = {"金额": 10, "发票号": number, "所属课题": "fixture"}
+            if filename:
+                props["归档 PDF"] = "https://example.invalid/test"
+            issues.append(dict(self.item, id=str(uuid4()), workspace_id=self.workspace,
+                               description=self.service.description(row, str(uuid4())), properties=props))
+
+        def lookup(path):
+            if path.endswith(self.project + "/members"):
+                return {"members": [{"project_id": self.project, "user_id": self.user}]}
+            if path.startswith("/api/issues?"):
+                return {"total": len(issues), "issues": issues[::-1]}
+            return self.fetch(path)
+
+        self.service.fetch = lookup
+        expected = {"records": 6, "by_number": 1, "by_file": 1, "by_manual": 1}
+        for _ in range(2):
+            self.assertEqual(self.service.preflight(self.workspace, self.user), expected)
+        issues[0]["workspace_id"] = str(uuid4())
+        with self.assertRaises(PermissionError):
+            self.service.preflight(self.workspace, self.user)
+        self.assertFalse(self.writes)
+
+    def test_overview_synthetic_invoices_and_workflow(self):
+        from invoice_ledger import parse_invoice_text
+
+        self.role = "owner"
+        text = ("合成电子发票\n发票号码：00000001\n开票日期：2024年02月29日\n"
+                "名称：模拟购买方\n名称：模拟销售方\n合计 ¥10.00 ¥1.00\n小写）￥11.00")
+        parsed = parse_invoice_text(text)
+        self.assertEqual(parsed["缺失字段"], [])
+        self.assertEqual(parsed["开票日期"], "2024-02-29")
+        self.assertIn("金额不平衡", parse_invoice_text(text.replace("11.00", "12.00"))["缺失字段"])
+        self.assertIn("发票号码", parse_invoice_text(text.replace("00000001", ""))["缺失字段"])
+        stages = {"s" + str(i): name for i, name in enumerate(STATUS_CATEGORIES)}
+        issues = []
+        for i, key in enumerate([*stages, "retired", "todo", "done", "cancelled"], 1):
+            row = {"序号": i, "报销内容": "合成", "开票状态": "已报销", "报销情况": "可报销",
+                   "凭证文件": "a/test.pdf" if i < 6 else ""}
+            values = {"金额": parsed["价税合计"], "开票日期": parsed["开票日期"],
+                      "所属课题": "X" if i != 9 else "Y"}
+            if i < 6:
+                values["归档 PDF"] = "https://example.invalid/test"
+            if i < 4:
+                values["发票号"] = parsed["发票号码"]
+            if i == 5:
+                values["开票日期"] = "2024-03-01"
+            issues.append(dict(self.item, workspace_id=self.workspace, id=str(uuid4()), status=key,
+                               description=self.service.description(row, str(uuid4())), properties=values))
+
+        membership = [True, True]
+        def lookup(path):
+            if path.endswith(self.project + "/members"):
+                return {"members": [{"user_id": self.user, "project_id": self.project}]
+                        if membership.pop(0) else []}
+            if path.startswith("/api/issue-workflows/"):
+                return {"steps": [{"status_key": key} for key in stages]}
+            if path == "/api/issue-statuses":
+                return [{"key": k, "name": v} for k, v in stages.items()]
+            if path.startswith("/api/issues?"):
+                return {"issues": issues[::-1], "total": len(issues)}
+            return self.fetch(path)
+
+        self.service.fetch = lookup
+        snapshot = json.dumps(issues)
+        def overview():
+            return self.service.preflight(self.workspace, self.user, overview=True)
+
+        self.assertEqual(overview(), {
+            "records": 9, "by_number": 2, "by_file": 1, "by_manual": 3,
+            "workflow": {"pending": 2, "issued": 1, "submitted": 1, "reimbursed": 2,
+                         "unavailable": 2, "unmapped": 1}})
+        membership[:] = [True, False]
+        with self.assertRaises(PermissionError):
+            overview()
+        membership[:] = [True]
+        stages["ambiguous"] = "已开票"
+        with self.assertRaises(WorkflowMappingError):
+            overview()
+        del stages["ambiguous"]
+        membership[:] = [True]
+        del stages["s1"]
+        with self.assertRaises(WorkflowMappingError):
+            overview()
+        stages["s1"] = "已开票"
+
+        def reconfigure(path):
+            result = lookup(path)
+            if path.startswith("/api/issues?") and "s1" in stages:
+                stages["new-issued"] = stages.pop("s1")
+            return result
+
+        self.service.fetch = reconfigure
+        membership[:] = [True, True]
+        with self.assertRaises(WorkflowChanged):
+            overview()
+        membership[:] = [True, True]
+        refreshed = overview()["workflow"]
+        self.assertEqual((refreshed["issued"], refreshed["unmapped"]), (0, 2))
+        # If a valid mapping becomes invalid during the scan, discard
+        # the snapshot as changed. The next fresh scan diagnoses the mapping.
+        def invalidate(path):
+            result = lookup(path)
+            if path.startswith("/api/issues?"):
+                stages.pop("new-issued", None)
+            return result
+
+        self.service.fetch = invalidate
+        membership[:] = [True, True]
+        with self.assertRaises(WorkflowChanged):
+            overview()
+        membership[:] = [True]
+        with self.assertRaises(WorkflowMappingError):
+            overview()
+        self.assertEqual(snapshot, json.dumps(issues))
+        self.assertFalse(self.writes)
+        self.assertFalse(list(Path(self.tmp.name).iterdir()))
+
+    def test_missing_binding_and_duplicate_steps(self):
+        from unittest.mock import patch
+        with self.assertRaises(WorkflowMappingError):
+            self.service.statuses({}, strict=True)
+        steps = [{"status_key": k} for k in STATUS_CATEGORIES]
+        for extra in (steps[0], {"status_key": "missing-from-catalog"}):
+            def lookup(path):
+                if path.startswith("/api/issue-workflows/"):
+                    return {"steps": steps + [extra]}
+                return self.fetch(path)
+
+            with patch.object(self.service, "fetch", lookup), self.assertRaises(WorkflowMappingError):
+                self.service.statuses({"workflow_id": str(uuid4())}, strict=True)
+        self.assertFalse(self.writes)
+
+    def test_preflight_http(self):
+        from http.client import HTTPConnection
+        from http.server import ThreadingHTTPServer
+        from threading import Thread
+        from unittest.mock import Mock
+        from serve_dashboard import DashboardHandler
+
+        class Handler(DashboardHandler):
+            finance_primary = True
+
+            def _finance_client(handler):
+                return self.service
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+            worker = Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            client = HTTPConnection(*server.server_address, timeout=5)
+            headers = {"Cookie": "synthetic", "X-Workspace-ID": self.workspace,
+                       "X-Finance-Viewer": self.user}
+
+            def get():
+                client.request("GET", "/docs/api/finance/preflight", headers=headers)
+                response = client.getresponse()
+                self.assertEqual(response.getheader("Cache-Control"), "no-store")
+                return response.status, json.loads(response.read())
+
+            try:
+                self.assertEqual(get()[0], 403)
+                headers["Authorization"] = "Bearer synthetic"
+                self.service.preflight = Mock(side_effect=ValueError("confidential"))
+                self.assertEqual(get()[0], 403)
+                self.service.preflight.assert_not_called()
+                del headers["Authorization"]
+                code, data = get()
+                self.assertEqual(code, 503)
+                self.assertNotIn("confidential", str(data))
+                self.service.preflight = Mock(return_value={"records": 0})
+                self.assertEqual(get(), (200, {"records": 0}))
+                self.service.preflight.assert_called_once_with(self.workspace, self.user)
+                Handler.finance_primary = False
+                self.assertEqual(get()[0], 403)
+            finally:
+                client.close()
+                server.shutdown()
+                worker.join(timeout=5)
 
     def test_member(self):
         self.service.edit(self.issue, {"revision": 1, "status": "已开票", "content": "快递 <样品>"})
