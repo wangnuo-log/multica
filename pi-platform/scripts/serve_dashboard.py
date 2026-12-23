@@ -1690,8 +1690,9 @@ def main():
                 and DashboardHandler.finance_origin and DashboardHandler.finance_root and args.auth_check_url):
             ap.error("任务报销看板需要配置私有项目、工作区、同源地址、归档目录和身份校验")
     DashboardHandler.source = LedgerSource(args.ledger, args.sheet, args.root)
-    sync_default_wiki(DashboardHandler.knowledge_dir, DashboardHandler.paper_archive,
-                      DashboardHandler.zotero_archive)
+    if os.environ.get("PI_SKIP_WIKI_BOOTSTRAP") != "1":
+        sync_default_wiki(DashboardHandler.knowledge_dir, DashboardHandler.paper_archive,
+                          DashboardHandler.zotero_archive)
     print("serving %s on %s:%d (ledger=%s, knowledge=%s, ledger-root=%s, auth via %s)"
           % (args.root, args.host, args.port, args.ledger or "static",
              args.knowledge_dir, DashboardHandler.ledger_root or "unset",
