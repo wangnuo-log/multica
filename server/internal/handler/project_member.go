@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/multica-ai/multica/server/internal/entitlement"
+	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/logger"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/util"
@@ -627,6 +628,14 @@ func (h *Handler) RemoveProjectMember(w http.ResponseWriter, r *http.Request) {
 		slog.Warn("touch project search index failed", append(logger.RequestAttrs(r), "project_id", uuidToString(project.ID), "error", err)...)
 	}
 	h.publishProjectMembersChanged(project, member.UserID)
+	// The normal private audience no longer includes the removed member.
+	// Invalidate only their sessions without disclosing the project or actor.
+	h.Bus.Publish(events.Event{
+		Type:                protocol.EventProjectMembersChanged,
+		WorkspaceID:         workspaceID,
+		MemberPrivateUserID: uuidToString(target),
+		Payload:             map[string]any{},
+	})
 	w.WriteHeader(http.StatusNoContent)
 }
 

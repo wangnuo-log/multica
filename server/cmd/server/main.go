@@ -325,6 +325,33 @@ func newMainHTTPServer(addr string, handler http.Handler) *http.Server {
 	}
 }
 
+// meetingStorageEnabled only checks the opt-in schema. Installation and
+// rollback remain separate operator actions, never startup migrations.
+func meetingStorageEnabled(ctx context.Context, pool *pgxpool.Pool, value string) (bool, error) {
+	switch value {
+	case "", "0":
+		return false, nil
+	case "1":
+	default:
+		return false, fmt.Errorf("PI_MEETING_STORAGE must be 0 or 1")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var ready bool
+	err := pool.QueryRow(ctx, `SELECT to_regclass('pi_meeting') IS NOT NULL
+		AND to_regprocedure('pi_project_visible(uuid,uuid,uuid)') IS NOT NULL
+		AND to_regprocedure('pi_meeting_visible(pi_meeting,uuid)') IS NOT NULL
+		AND to_regprocedure('pi_meeting_day(uuid,uuid,date)') IS NOT NULL
+		AND to_regprocedure('pi_meeting_minutes(uuid,uuid,uuid,bigint,text,uuid[])') IS NOT NULL`).Scan(&ready)
+	if err != nil {
+		return false, fmt.Errorf("check meeting storage: %w", err)
+	}
+	if !ready {
+		return false, fmt.Errorf("PI_MEETING_STORAGE requires the meeting table and functions")
+	}
+	return true, nil
+}
+
 func main() {
 	logger.Init()
 	// Read the opt-out before constructing any telemetry dependency. In the
@@ -408,6 +435,11 @@ func main() {
 	stopStartup()
 	slog.Info("connected to database")
 	logPoolConfig("primary", pool)
+	enableMeetings, err := meetingStorageEnabled(context.Background(), pool, os.Getenv("PI_MEETING_STORAGE"))
+	if err != nil {
+		slog.Error("meeting storage configuration failed", "error", err)
+		os.Exit(1)
+	}
 
 	// The replica is an optional capacity optimization, never a startup
 	// dependency. Invalid configuration preserves primary-only behavior. New
@@ -687,20 +719,21 @@ func main() {
 	}
 
 	r, h := NewRouterWithOptions(pool, hub, bus, analyticsClient, storeRedis, RouterOptions{
-		InboxReadMetrics:    inboxReadMetrics,
-		HTTPMetrics:         httpMetrics,
-		BusinessMetrics:     businessMetrics,
-		ChannelLeaseMetrics: channelLeaseMetrics,
-		ChannelLeaseRedis:   channelLeaseRedis,
-		WecomMetrics:        wecomMetrics,
-		DaemonHub:           daemonHub,
-		DaemonWakeup:        daemonWakeup,
-		WecomSenders:        wecomSenders,
-		WecomRelayOutbound:  wecomRelayOutbound,
-		FeatureFlags:        flags,
-		HeartbeatScheduler:  heartbeatScheduler,
-		LLMMaxRetries:       llmMaxRetries,
-		LLMDisableThinking:  llmDisableThinking,
+		EnableMeetingStorage: enableMeetings,
+		InboxReadMetrics:     inboxReadMetrics,
+		HTTPMetrics:          httpMetrics,
+		BusinessMetrics:      businessMetrics,
+		ChannelLeaseMetrics:  channelLeaseMetrics,
+		ChannelLeaseRedis:    channelLeaseRedis,
+		WecomMetrics:         wecomMetrics,
+		DaemonHub:            daemonHub,
+		DaemonWakeup:         daemonWakeup,
+		WecomSenders:         wecomSenders,
+		WecomRelayOutbound:   wecomRelayOutbound,
+		FeatureFlags:         flags,
+		HeartbeatScheduler:   heartbeatScheduler,
+		LLMMaxRetries:        llmMaxRetries,
+		LLMDisableThinking:   llmDisableThinking,
 	})
 	// member_delegation_day exists only for self-host telemetry; DO_NOT_TRACK
 	// stops writing it as well as sending the snapshot.
