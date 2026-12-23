@@ -1910,6 +1910,14 @@ func (h *Handler) CreateComment(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			err = tx.Commit(r.Context())
 		}
+	} else if marker := studentReportMarker(createParams); marker != "" {
+		var duplicate bool
+		created, duplicate, err = h.createStudentReport(r.Context(), createParams, marker)
+		if duplicate {
+			// An existing comment is not evidence that review was dispatched.
+			writeError(w, http.StatusConflict, "report already recorded; verify review status")
+			return
+		}
 	} else {
 		created, err = wakeupWrite(h, r, func(q *db.Queries) (db.CreateCommentRow, error) {
 			return q.CreateComment(r.Context(), createParams)
