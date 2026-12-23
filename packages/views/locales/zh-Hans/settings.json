@@ -1552,6 +1552,15 @@
     }
   },
   "training": {
+    "label": "我的培养反馈",
+    "send": "提交反馈",
+    "pending": "提交中…",
+    "success": "已提交并回读",
+    "error": "未能确认结果，请重新核对",
+    "history": "反馈记录",
+    "empty": "暂无培养计划",
+    "legacy": "打开原培养页面",
+    "retry": "重新读取",
     "mine": "我的培养",
     "plan": "培养规划",
     "member_plan": "{{name}}的培养规划"

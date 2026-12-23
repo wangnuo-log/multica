@@ -1552,6 +1552,15 @@
     }
   },
   "training": {
+    "label": "My feedback",
+    "send": "Submit feedback",
+    "pending": "Submitting…",
+    "success": "Submitted and verified",
+    "error": "Unable to verify. Please check again.",
+    "history": "Feedback history",
+    "empty": "No training plan yet",
+    "legacy": "Open original training page",
+    "retry": "Reload",
     "mine": "自分の育成計画",
     "plan": "育成計画",
     "member_plan": "{{name}}の育成計画"

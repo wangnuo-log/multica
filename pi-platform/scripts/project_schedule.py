@@ -5,6 +5,7 @@ from datetime import date
 from html import escape
 from urllib.parse import quote, urlencode
 from uuid import UUID
+import re
 
 import personal_calendar
 
@@ -222,13 +223,23 @@ def render(projects, issues, project, mine, first, last):
     return page("项目排期", body)
 
 
-def render_task(issue, slug, parts, entries, archive_status, return_query, uploads=(), *, members=None, snapshots=None):
+def render_task(issue, slug, parts, entries, archive_status, return_query, uploads=(), *, members=None, snapshots=None, scope=""):
     identifier, title = issue.get("identifier") or "", issue["title"]
     issue_id = issue["id"]
     back = link(url(PAGE, **return_query), "返回项目进度")
     native = link(personal_calendar._task_url(slug, issue_id), "在 Multica 打开原任务", top=True)
     base = dict(return_query, issue=issue_id)
     panel = task_panel(issue, members or {}, snapshots or {}, native)
+    directory = render_directory(parts, entries, archive_status, base, uploads)
+    body = (f'<nav>{back}</nav><h1>{escape(identifier)} {escape(title)}</h1>'
+            f'<div class="split workspace"><section aria-label="工作目录" tabindex="0"><h2>工作目录</h2>'
+            f'<p class="quiet">只读 · 每 10 秒更新 <button id="refresh" type="button">刷新</button> '
+            f'<span id="updated" role="status"></span></p><div id="listing" data-scope="{escape(scope)}">{directory}</div>'
+            f'</section>{panel}</div>')
+    return page(title, body + (LIVE_DIRECTORY if scope else ""))
+
+
+def render_directory(parts, entries, archive_status, base, uploads):
     directory = ""
     if parts:
         parent = "/".join(parts[:-1])
@@ -244,10 +255,64 @@ def render_task(issue, slug, parts, entries, archive_status, return_query, uploa
         directory += f"<h3>任务附件</h3><ul>{archived}</ul>"
     if not files and not uploads:
         directory += f"<p>{escape(archive_status or '目录为空。')}</p>"
-    body = (f'<nav>{back}</nav><h1>{escape(identifier)} {escape(title)}</h1>'
-            f'<div class="split workspace"><section aria-label="工作目录" tabindex="0"><h2>工作目录</h2>{directory}'
-            f'</section>{panel}</div>')
-    return page(title, body)
+    return directory
+
+
+def visible_name(name):
+    # Keep private files out of listings, direct links and archived attachments.
+    return bool(name and "/" not in name and "\\" not in name and not name.startswith(".")
+                and name.casefold() != "manifest.json"
+                and not re.search(r"(?:^|[._ -])(?:secrets?|credentials?|private|passwords?|tokens?|api[_-]?keys?|"
+                                  r"id_rsa|id_ed25519|env|pem|key|pfx|p12|kdbx|keystore|ssh|aws|gnupg)(?:$|[._ -])"
+                                  r"|密钥|私钥|密码|凭据", name, re.I))
+
+
+LIVE_DIRECTORY = """
+<script>
+(() => {
+  const listing = document.getElementById('listing');
+  const url = new URL(location.href);
+  url.searchParams.set('listing', '1');
+  let pending, stopped = false;
+  function clear() {
+    stopped = true;
+    pending?.abort();
+    document.title = '工作目录';
+    const main = document.querySelector('main');
+    const back = document.createElement('a');
+    back.href = '/docs/projects';
+    back.textContent = '返回项目进度';
+    main.replaceChildren(back, '无法核实当前访问权限，请返回项目进度。');
+  }
+  async function refresh() {
+    if (pending || stopped || document.hidden) return;
+    pending = new AbortController();
+    const timeout = setTimeout(() => pending.abort(), 10000);
+    try {
+      const response = await fetch(url, {cache: 'no-store', redirect: 'error', signal: pending.signal});
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (data.scope !== listing.dataset.scope || typeof data.html !== 'string') throw new Error();
+      if (stopped) return;
+      if (pending.signal.aborted) throw new Error();
+      if (data.html !== previous) listing.innerHTML = data.html;
+      previous = data.html;
+      document.getElementById('updated').textContent = '已更新 ' + new Date().toLocaleTimeString();
+    } catch { if (!stopped) clear(); }
+    finally { clearTimeout(timeout); pending = undefined; }
+  }
+  let previous;
+  document.getElementById('refresh').onclick = refresh;
+  setInterval(refresh, 10000);
+  window.addEventListener('pagehide', clear);
+  window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { pending?.abort(); document.body.hidden = true; }
+    else location.reload();
+  });
+})();
+</script>
+"""
 
 
 def task_panel(issue, members, snapshots, native):

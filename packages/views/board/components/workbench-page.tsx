@@ -1,15 +1,23 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useId, useReducer, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuthStore } from "@multica/core/auth";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { personalAgendaOptions } from "@multica/core/issues/queries";
-import { projectListOptions } from "@multica/core/projects/queries";
+import { workbenchProjectOptions } from "@multica/core/projects/queries";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { Button } from "@multica/ui/components/ui/button";
 import { AppLink } from "../../navigation";
 import { useT } from "../../i18n";
+import { FinanceRegistration } from "./finance-registration";
+import { KnowledgeRegistration } from "./knowledge-registration";
+import { ArchiveReview } from "./archive-review";
+import { MemberReview } from "./member-review";
+import { KnowledgeReview } from "./knowledge-review";
+import { useWSEvent, useWSReconnect, useWSStatus } from "@multica/core/realtime";
+import { FinanceOverview } from "./finance-overview";
+import { ResearchNav } from "./invoice-board-page";
 import { UpcomingMeetings } from "./upcoming-meetings";
 import { PageHeader } from "../../layout/page-header";
 
@@ -40,13 +48,45 @@ function useBeijingDay() {
   return day;
 }
 
-export function WorkbenchPage() {
+// A removed member cannot receive the normal private project payload.
+// Discard private views on any access signal, including metadata-free events.
+function PrivateReviews({ registerExpense, registerAchievement, revision, ws, user, finance, knowledge, archiveReview, memberProjects }: {
+  registerExpense: boolean; registerAchievement: boolean;
+  revision: number; archiveReview: boolean;
+  memberProjects?: { id: string; title: string }[];
+  ws: string; user: string; finance: boolean; knowledge: boolean;
+}) {
+  return (
+    <>
+      {registerExpense && <FinanceRegistration key={`expense-${revision}`} ws={ws} user={user} />}
+      {registerAchievement && <KnowledgeRegistration key={`achievement-${revision}`} ws={ws} user={user} />}
+      {archiveReview && <ArchiveReview key={`archive-${revision}`} ws={ws} user={user} />}
+      {memberProjects && <MemberReview key={revision} ws={ws} user={user} projects={memberProjects} />}
+      {knowledge && <KnowledgeReview key={`knowledge-${revision}`} ws={ws} user={user} />}
+      {finance && <FinanceOverview key={`finance-${revision}`} ws={ws} user={user} />}
+    </>
+  );
+}
+
+export function WorkbenchPage({ registerExpense = false, registerAchievement = false, archiveReview = false, memberReview = false, nativeMeetings = false, knowledge = false, finance = false }: { registerExpense?: boolean; registerAchievement?: boolean; archiveReview?: boolean; memberReview?: boolean; nativeMeetings?: boolean; knowledge?: boolean; finance?: boolean } = {}) {
   const { t } = useT("layout");
   const ws = useWorkspaceId();
   const user = useAuthStore((state) => state.user?.id);
   const paths = useWorkspacePaths();
-  const agenda = useQuery(personalAgendaOptions(ws, user ?? ""));
-  const projects = useQuery({ ...projectListOptions(ws), enabled: !!ws && !!user });
+  const [revision, invalidate] = useReducer((value: number) => value + 1, 0);
+  const status = useWSStatus();
+  useWSEvent("project:members_changed", invalidate);
+  useWSEvent("member:updated", invalidate);
+  useWSEvent("member:removed", invalidate);
+  useWSReconnect(invalidate);
+  useWSEvent("project:updated", invalidate);
+  useWSEvent("project:deleted", invalidate);
+  // A late response belongs only to the permission check that started it.
+  // Keep the meeting subtree mounted so its authorized drafts survive.
+  const accessKey = `${useId()}:${revision}:${status}`;
+  const enabled = !!ws && !!user && status === "connected";
+  const agenda = useQuery({ ...personalAgendaOptions(ws, user ?? "", accessKey), enabled });
+  const projects = useQuery({ ...workbenchProjectOptions(ws, user ?? "", accessKey), enabled });
   const today = useBeijingDay();
   const active = projects.data?.filter((p) => p.workspace_id === ws && !p.archived_at);
   const groups = [
@@ -58,9 +98,10 @@ export function WorkbenchPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      <ResearchNav active="overview" />
       <PageHeader>
         <h1 className="flex-1 font-medium">{t(($) => $.nav.calendar)}</h1>
-        <a className="text-body hover:underline" href="/docs/calendar" target="_blank" rel="noopener noreferrer">
+        <a className="text-body hover:underline" href={paths.calendar()}>
           {t(($) => $.agenda.meetings)}
         </a>
       </PageHeader>
@@ -88,7 +129,7 @@ export function WorkbenchPage() {
               })}
           </section>
           <section className="min-w-0">
-            <UpcomingMeetings key={JSON.stringify([ws, user])} ws={ws} user={user ?? ""} day={today} />
+            <UpcomingMeetings native={nativeMeetings} key={JSON.stringify([ws, user])} ws={ws} user={user ?? ""} day={today} />
             <h2 className="mb-4 font-medium">{t(($) => $.agenda.progress)}</h2>
             {projects.isError ? (
               <Button variant="outline" onClick={() => projects.refetch()}>{t(($) => $.agenda.retry)}</Button>
@@ -105,6 +146,12 @@ export function WorkbenchPage() {
                 </AppLink>
               ))}
           </section>
+          {(registerExpense || registerAchievement || archiveReview || memberReview || knowledge || finance) && enabled && ws && user && (
+            <PrivateReviews registerExpense={registerExpense} registerAchievement={registerAchievement} revision={revision} key={JSON.stringify([ws, user])} ws={ws} user={user}
+              archiveReview={archiveReview}
+              memberProjects={memberReview ? active ?? [] : undefined}
+              finance={finance} knowledge={knowledge} />
+          )}
         </div>
       </div>
     </div>

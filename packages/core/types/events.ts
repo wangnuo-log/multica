@@ -76,6 +76,7 @@ export type WSEventType =
   | "chat:session_deleted"
   | "chat:session_updated"
   | "project:created"
+  | "project:members_changed"
   | "project:updated"
   | "project:deleted"
   | "squad:created"
@@ -722,6 +723,7 @@ export interface WSEventPayloadMap {
   "chat:session_deleted": ChatSessionDeletedPayload;
   "chat:session_updated": unknown;
   "project:created": ProjectCreatedPayload;
+  "project:members_changed": { project_id?: string };
   "project:updated": ProjectUpdatedPayload;
   "project:deleted": ProjectDeletedPayload;
   "invitation:created": InvitationCreatedPayload;

@@ -18,6 +18,7 @@ import workbench
 
 PAGE = "/docs/calendar"
 API = "/docs/api/calendar/meetings"
+DETAIL_API = "/docs/api/calendar/detail"
 SCHEDULE_API = "/docs/api/calendar/schedule"
 WORKSPACE_TZ = timezone(timedelta(hours=8))
 VIEWS = {"all": "全部", "deadlines": "任务截止", "meetings": "会议"}
@@ -123,10 +124,13 @@ def clean_id(value, message):
 
 def _unpack(row):
     row = dict(row)
+    details = json.loads(row.pop("details", "{}"))
+    row.setdefault("revision", 1)
+    # SQLite columns are authoritative, even for extension keys from older writers.
+    columns = set(row)
     row.update({"kind": "personal", "project_id": "", "participants": [], "task_ids": [],
                 "agenda": "", "preparation": "", "materials_url": "", "minutes": "", "minutes_url": ""})
-    row.update(json.loads(row.pop("details", "{}")))
-    row.setdefault("revision", 1)
+    row.update({key: value for key, value in details.items() if key not in columns})
     return row
 
 
@@ -150,6 +154,85 @@ def list_meetings(root, workspace, user, start, end, projects=None):
                     or (row["kind"] == "project" and row["project_id"] in (projects or {}))):
                 visible.append(row)
         return visible
+
+
+def ensure_detail_columns(db):
+    columns = {row[1] for row in db.execute("PRAGMA table_info(meetings)")}
+    if "details" not in columns:
+        db.execute("ALTER TABLE meetings ADD COLUMN details TEXT NOT NULL DEFAULT '{}'")
+    if "revision" not in columns:
+        db.execute("ALTER TABLE meetings ADD COLUMN revision INTEGER NOT NULL DEFAULT 1")
+
+
+def validated_tasks(payload, api_get, workspace):
+    task_text = payload.get("tasks", "")
+    if not isinstance(task_text, str) or len(task_text) > 3000:
+        raise CalendarError("关联待办内容过长。")
+    task_ids = []
+    for item in re.split(r"[\s,，]+", task_text.strip()):
+        if not item:
+            continue
+        try:
+            path = urlsplit(item).path.rstrip("/") if "/issues/" in item else item
+        except ValueError:
+            raise CalendarError("请填写有效的 Multica 任务链接或 ID。") from None
+        task_ids.append(clean_id(path.rsplit("/", 1)[-1], "请填写有效的 Multica 任务链接或 ID。"))
+    task_ids = list(dict.fromkeys(task_ids))
+    if len(task_ids) > 10:
+        raise CalendarError("每场会议最多关联 10 项待办。")
+    if task_ids:
+        linked_tasks(api_get, workspace, task_ids, required=True)
+    return task_ids
+
+
+class MeetingConflict(CalendarError):
+    pass
+
+
+def meeting_detail(row, user, members, projects, api_get, workspace):
+    tasks = linked_tasks(api_get, workspace, row["task_ids"])
+    result = {key: row[key] for key in ("title", "day", "start", "end", "location", "agenda",
+                                        "preparation", "minutes", "url", "materials_url", "minutes_url")}
+    result.update(organizer=members.get(row["user"], ""),
+                  participants=[members[uid] for uid in row["participants"] if uid in members],
+                  project=projects.get(row["project_id"], {}).get("title", ""),
+                  tasks=[{"id": task["id"], "title": task["title"]} for task in tasks])
+    if row["user"] == user:
+        result.update(revision=row["revision"], can_change_tasks=len(tasks) == len(row["task_ids"]))
+    return result
+
+
+def update_minutes(root, workspace, user, row, payload, api_get):
+    if row["user"] != user:
+        raise PermissionError("仅登记人可更新纪要。")
+    if set(payload) - {"revision", "minutes", "tasks"}:
+        raise CalendarError("纪要字段无效。")
+    revision = payload.get("revision")
+    if type(revision) is not int or revision != row["revision"]:
+        raise MeetingConflict("会议已更新，请重新打开。")
+    minutes = payload.get("minutes")
+    if not isinstance(minutes, str) or len(minutes) > DETAIL_FIELDS["minutes"] or "\x00" in minutes:
+        raise CalendarError("纪要内容无效或过长。")
+    changes = {"minutes": minutes}
+    if "tasks" in payload:
+        # Recheck the old links before accepting a replacement after permission changes.
+        linked_tasks(api_get, workspace, row["task_ids"], required=True)
+        changes["task_ids"] = validated_tasks(payload, api_get, workspace)
+
+    with closing(sqlite3.connect(_calendar_db(root))) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        ensure_detail_columns(db)
+        key = (workspace, user, row["id"], revision)
+        current = db.execute("SELECT details FROM meetings WHERE workspace=? AND user=? AND id=? AND revision=?",
+                             key).fetchone()
+        if not current:
+            raise MeetingConflict("会议已更新，请重新打开。")
+        details = json.loads(current[0])
+        details.update(changes)
+        db.execute("""UPDATE meetings SET details=?, revision=revision+1
+                      WHERE workspace=? AND user=? AND id=? AND revision=?""",
+                   (json.dumps(details, ensure_ascii=False),) + key)
+    return {"revision": revision + 1}
 
 
 def register_meeting(root, workspace, user, payload, members=None, projects=None, api_get=None,
@@ -197,28 +280,27 @@ def register_meeting(root, workspace, user, payload, members=None, projects=None
         raise CalendarError("请为组会至少选择一位参会人。")
     if kind == "personal":
         participants = []
-    task_text = payload.get("tasks", "")
-    if not isinstance(task_text, str) or len(task_text) > 3000:
-        raise CalendarError("关联待办内容过长。")
-    task_ids = []
-    for item in re.split(r"[\s,，]+", task_text.strip()):
-        if not item:
-            continue
-        try:
-            path = urlsplit(item).path.rstrip("/") if "/issues/" in item else item
-        except ValueError:
-            raise CalendarError("请填写有效的 Multica 任务链接或 ID。") from None
-        task_ids.append(clean_id(path.rsplit("/", 1)[-1], "请填写有效的 Multica 任务链接或 ID。"))
-    task_ids = list(dict.fromkeys(task_ids))
-    if len(task_ids) > 10:
-        raise CalendarError("每场会议最多关联 10 项待办。")
-    if task_ids:
-        linked_tasks(api_get, workspace, task_ids, required=True)
+    task_ids = validated_tasks(payload, api_get, workspace)
     revision = payload.get("revision", "")
     if not isinstance(revision, str) or (revision and not re.fullmatch(r"[1-9][0-9]{0,9}", revision)):
         raise CalendarError("会议版本无效，请刷新后重试。")
 
     path = _calendar_db(root)
+    checked_links = set(task_ids)
+    if revision and not schedule_only and "tasks" in payload and path.is_file():
+        # Verify removed links outside the write transaction. Compare again under lock.
+        with closing(sqlite3.connect(path)) as reader:
+            reader.row_factory = sqlite3.Row
+            prior = reader.execute("SELECT * FROM meetings WHERE workspace=? AND user=? AND id=?",
+                                   (workspace, user, fields["id"])).fetchone()
+        if prior:
+            removed = set(_unpack(prior)["task_ids"]) - checked_links
+            if removed:
+                if not api_get:
+                    raise CalendarError("请重新验证关联任务。")
+                linked_tasks(api_get, workspace, removed, required=True)
+                checked_links.update(removed)
+
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     values = tuple(fields[key] for key in BASE_FIELDS)
     content = {**{key: fields[key] for key in DETAIL_FIELDS},
@@ -232,11 +314,7 @@ def register_meeting(root, workspace, user, payload, members=None, projects=None
             url TEXT NOT NULL, details TEXT NOT NULL DEFAULT '{}', revision INTEGER NOT NULL DEFAULT 1,
             PRIMARY KEY (workspace, user, id)
         ) WITHOUT ROWID""")
-        columns = {row["name"] for row in db.execute("PRAGMA table_info(meetings)")}
-        if "details" not in columns:
-            db.execute("ALTER TABLE meetings ADD COLUMN details TEXT NOT NULL DEFAULT '{}'")
-        if "revision" not in columns:
-            db.execute("ALTER TABLE meetings ADD COLUMN revision INTEGER NOT NULL DEFAULT 1")
+        ensure_detail_columns(db)
         db.execute("CREATE INDEX IF NOT EXISTS meetings_by_day ON meetings(workspace, day)")
         db.execute("CREATE INDEX IF NOT EXISTS meetings_by_id ON meetings(workspace, id)")
         matching = db.execute("SELECT * FROM meetings WHERE workspace = ? AND id = ?",
@@ -245,6 +323,10 @@ def register_meeting(root, workspace, user, payload, members=None, projects=None
         existing = _unpack(saved) if saved is not None else None
         if existing and "tasks" not in payload:
             content["task_ids"] = existing["task_ids"]
+        if existing and not schedule_only:
+            if "tasks" in payload and not checked_links.issuperset(existing["task_ids"]):
+                raise CalendarError("请刷新并重新检查关联任务。")
+            content = {**json.loads(saved["details"]), **content}
         details = json.dumps(content, ensure_ascii=False)
         if schedule_only and revision and existing:
             if (kind, project_id) != (existing["kind"], existing["project_id"]):

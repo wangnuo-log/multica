@@ -17,7 +17,8 @@ PAGE = "/docs/members/training"
 PLAN = "/docs/api/member-training/plan"
 FEEDBACK = "/docs/api/member-training/feedback"
 CONTEXT = "/docs/api/member-training/context"
-ROUTES = {PAGE, PLAN, FEEDBACK, CONTEXT}
+SELF = "/docs/api/member-training/self"
+ROUTES = {SELF, PAGE, PLAN, FEEDBACK, CONTEXT}
 FIELDS = {
     "role": ("课题组角色", 120), "description": ("角色描述", 1200),
     "stage": ("当前培养阶段", 120), "objectives": ("阶段目标与培养安排", 2400),

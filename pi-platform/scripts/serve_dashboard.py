@@ -41,6 +41,7 @@ import threading
 import urllib.error
 import urllib.request
 import uuid
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, parse_qsl, quote, unquote, urljoin, urlparse
 
@@ -254,6 +255,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
     finance_workspace_id = ""
     finance_origin = ""
     finance_root = ""
+    archive_review = False
+    archive_settings = None
+    member_review = False
+    member_snapshot = ""
+    knowledge_review = False
+    knowledge_snapshot = ""
+    knowledge_digest = ""
     finance_primary = False
     server_version = "pi-invoice-dashboard"
 
@@ -296,6 +304,16 @@ class DashboardHandler(BaseHTTPRequestHandler):
     # --- 路由 -------------------------------------------------------------
     def _route(self, method, with_body):
         url_path = unquote(urlparse(self.path).path)
+        if url_path == "/docs/api/finance/manual":
+            from finance_registration import handle
+            return handle(self, method)
+        if url_path == "/docs/api/knowledge/register":
+            from knowledge_registration import handle_registration
+            return handle_registration(self, method, INTERNAL_HTTP)
+        if url_path in ("/docs/api/member-review", "/docs/api/archive-review"):
+            return self._private_review(method, archive=url_path.endswith("/archive-review"))
+        if url_path in ("/docs/api/knowledge/review", "/docs/api/knowledge/search"):
+            return self._knowledge_review(method, search=url_path.endswith("/search"))
         if url_path in member_directory.ROUTES or url_path in member_training.ROUTES:
             return self._member_route(method, url_path, with_body)
         if url_path == "/docs/api/graph-chat" and method == "POST":
@@ -322,7 +340,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
             except (OSError, ValueError):
                 return self._fail(503, "暂时无法读取项目进度。")
             url_path = project_schedule.PAGE
-        if (url_path in (personal_calendar.PAGE, personal_calendar.API, personal_calendar.SCHEDULE_API)
+        if (url_path in (personal_calendar.PAGE, personal_calendar.API, personal_calendar.SCHEDULE_API,
+                         personal_calendar.DETAIL_API)
                 or url_path in project_schedule.ROUTES or url_path in chat_archive.ROUTES):
             return self._calendar_route(method, url_path, with_body)
         if method in ("GET", "HEAD") and (
@@ -434,7 +453,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def _member_route(self, method, path, with_body):
         directory = member_directory
         training = member_training
-        methods = {directory.PROFILE: ("PUT",), directory.TAGS: ("GET", "PUT"),
+        if path == training.SELF and os.getenv("PI_NATIVE_TRAINING") != "1":
+            return self._json(404, {"error": "not found"})
+        methods = {training.SELF: ("GET", "PUT"), directory.PROFILE: ("PUT",), directory.TAGS: ("GET", "PUT"),
                    directory.TRAINING_TAGS: ("GET",),
                    training.PLAN: ("PUT",), training.FEEDBACK: ("PUT",), training.CONTEXT: ("GET",)}
         if method not in methods.get(path, ("GET", "HEAD")):
@@ -481,6 +502,24 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 return self._training_tags(workspace, viewer, members, params)
             if path == directory.TAGS and viewer["role"] not in directory.ADMINS:
                 return self._json(403, {"error": "只有工作区所有者和管理员可管理能力标签。"})
+            if path == training.SELF:
+                if (params or self.headers.get("X-Workspace-ID") != workspace
+                        or self.headers.get("X-Member-Viewer") != user):
+                    raise PermissionError("请重新核对身份和工作区。")
+
+                def recheck():
+                    if (api_get("/api/me")["id"] != user or not any(
+                            row["user_id"] == user and row["workspace_id"] == workspace
+                            and row["role"] in directory.HUMAN_ROLES
+                            for row in api_get("/api/workspaces/" + workspace + "/members"))):
+                        raise PermissionError("当前身份或工作区权限已变化。")
+
+                if writing:
+                    return self._save_member_settings(training.FEEDBACK, workspace, user, members,
+                                                      training_member=user, recheck=recheck)
+                record = training.read(self.knowledge_dir, workspace, user)
+                recheck()
+                return self._json(200, record)
             if path in training.ROUTES:
                 return self._training_route(path, workspace, viewer, members, params, api_get, with_body)
             if writing:
@@ -593,7 +632,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         return {"projects": sorted(links, key=lambda row: row["title"]),
                 "workload": counts[target] if counts is not None else None}
 
-    def _save_member_settings(self, path, workspace, user, members, training_member=None):
+    def _save_member_settings(self, path, workspace, user, members, training_member=None, recheck=None):
         directory = member_directory
         if self.headers.get_content_type() != "application/json":
             return self._json(415, {"error": "请提交 JSON。"})
@@ -612,6 +651,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return self._json(200, {"revision": revision})
         if path == member_training.FEEDBACK:
             ident, feedback = member_training.clean_feedback(payload, directory._text)
+            if recheck:
+                recheck()
             member_training.add_feedback(self.knowledge_dir, workspace, training_member, ident, feedback)
             return self._json(200, {"id": ident})
         if path == directory.PROFILE:
@@ -628,7 +669,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
         chat = path in chat_archive.ROUTES
         meeting_list = path == personal_calendar.API and method == "GET"
         schedule_write = path == personal_calendar.SCHEDULE_API
-        meeting_write = schedule_write or (path == personal_calendar.API and not meeting_list)
+        detail = path == personal_calendar.DETAIL_API
+        if detail and method not in ("GET", "POST"):
+            return self._fail(405, "method not allowed")
+        meeting_write = (detail and method == "POST") or schedule_write or (path == personal_calendar.API and not meeting_list)
         schedule = path in project_schedule.ROUTES
         feature = "项目排期" if schedule else "个人日历"
         if chat:
@@ -680,16 +724,32 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return self._schedule_route(path, api_get, workspace, user_id, with_body, members)
 
         try:
-            if meeting_list or schedule_write:
+            if meeting_list or schedule_write or detail:
                 if (self.headers.get("X-Workspace-ID") != workspace_id
                         or self.headers.get("X-Calendar-Member") != user_id):
                     return self._json(403, {"error": "账号或工作区不匹配。"})
+            if detail:
+                params = parse_qs(urlparse(self.path).query)
+                day = personal_calendar.parse_day(params.get("day", [""])[0])
+                meeting_id = personal_calendar.clean_id(params.get("id", [""])[0], "会议编号无效。")
+                projects = personal_calendar.load_projects(api_get, workspace_id)
+                visible = personal_calendar.list_meetings(
+                    self.knowledge_dir, workspace_id, user_id, day, day, projects)
+                selected = next((m for m in visible if m["id"] == meeting_id), None)
+                if not selected:
+                    return self._json(404, {"error": "找不到可查看的会议。"})
+                if method == "GET":
+                    return self._json(200, personal_calendar.meeting_detail(
+                        selected, user_id, members, projects, api_get, workspace_id))
             if meeting_list:
-                start = personal_calendar.today()
+                dates = parse_qs(urlparse(self.path).query, keep_blank_values=True).get("day")
+                if dates and len(dates) != 1:
+                    return self._json(400, {"error": "请选择一个日期。"})
+                start = personal_calendar.parse_day(dates[0]) if dates else personal_calendar.today()
+                end = start if dates else start + dt.timedelta(days=6)
                 projects = personal_calendar.load_projects(api_get, workspace_id)
                 rows = personal_calendar.list_meetings(
-                    self.knowledge_dir, workspace_id, user_id, start,
-                    start + dt.timedelta(days=6), projects)
+                    self.knowledge_dir, workspace_id, user_id, start, end, projects)
                 return self._json(200, {"meetings": [
                     dict(id=row["id"], title=row["title"], day=row["day"], start=row["start"],
                          end=row["end"], **({"edit": {key: row[key] for key in
@@ -713,6 +773,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
                         raise ValueError
                 except ValueError:
                     return self._json(400, {"error": "登记内容不是有效的 JSON 对象。"})
+                if detail:
+                    saved = personal_calendar.update_minutes(
+                        self.knowledge_dir, workspace_id, user_id, selected, payload, api_get)
+                    try:
+                        return self._json(200, saved)
+                    except (BrokenPipeError, ConnectionResetError):
+                        # A page reload after commit cannot receive another response.
+                        return
                 if schedule_write:
                     allowed = {"id", "revision", "title", "day", "start", "end", "location",
                                "kind", "project_id", "participants"}
@@ -778,6 +846,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 members=members, projects=projects, selected=selected, tasks=tasks, projects_error=projects_error,
                 period=period, project=project_filter, status=status_filter)
             return self._send(page.encode("utf-8"), "text/html; charset=utf-8", with_body)
+        except personal_calendar.MeetingConflict as exc:
+            return self._json(409, {"error": str(exc)})
         except personal_calendar.CalendarError as exc:
             return self._json(400, {"error": str(exc)})
         except PermissionError as exc:
@@ -820,7 +890,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             allowed_project = os.environ.get("PI_WORKSPACE_PROJECT")
             accessible = (allowed_project and issue.get("project_id") == allowed_project
                           and not issue.get("archived_at"))
-            if any(part.startswith(".") for part in parts):
+            if project and project != issue.get("project_id"):
+                return self._json(404, {"error": "任务与项目不匹配。"})
+            if any(not project_schedule.visible_name(part) for part in parts):
                 return self._json(404, {"error": "不可访问此文件。"})
             if not accessible and route != project_schedule.DETAIL:
                 return self._json(404, {"error": "此任务未启用工作目录。"})
@@ -856,6 +928,22 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     if parts:
                         raise
                     entries, archive_status = [], "尚无任务归档。"
+            entries = [entry for entry in entries if project_schedule.visible_name(entry[0])]
+            uploads = [row for row in uploads if project_schedule.visible_name(row[0])]
+
+            def still_visible():
+                current = api_get("/api/issues/" + issue_id)
+                return (api_get("/api/me")["id"] == user and current.get("workspace_id") == workspace_id
+                        and current.get("id") == issue_id and current.get("project_id") == issue.get("project_id")
+                        and not current.get("archived_at"))
+
+            scope = ":".join((workspace_id, user, issue_id, allowed_project or ""))
+            if route == project_schedule.TASK and query.get("listing") == "1":
+                if not still_visible():
+                    return self._json(403, {"error": "权限已变化。"})
+                listing = project_schedule.render_directory(parts, entries, archive_status,
+                    {"issue": issue_id, "project": project, "month": month, "mine": mine}, uploads)
+                return self._json(200, {"scope": scope, "html": listing})
             if route == project_schedule.DETAIL:
                 try:
                     comments = api_get("/api/issues/" + issue_id + "/comments")
@@ -863,6 +951,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
                         comments = None
                 except (OSError, ValueError):
                     comments = None
+                if not still_visible():
+                    return self._json(403, {"error": "权限已变化。"})
                 return self._json(200, task_detail.panels(issue, comments, members, workspace["slug"],
                                                            entries, uploads, archive_status))
             snapshots = {}
@@ -876,9 +966,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     continue
                 except (OSError, task_archive.InvalidPath):
                     snapshots[name] = ("暂时无法读取，请刷新重试。", False)
+            if not still_visible():
+                return self._json(403, {"error": "权限已变化。"})
             html = project_schedule.render_task(issue, workspace["slug"], parts, entries, archive_status,
                                                 {"project": project, "month": month, "mine": mine}, uploads,
-                                                members=members, snapshots=snapshots)
+                                                members=members, snapshots=snapshots, scope=scope)
             return self._send(html.encode(), "text/html; charset=utf-8", with_body)
         except urllib.error.HTTPError as exc:
             if exc.code in (401, 403, 404):
@@ -917,6 +1009,26 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _api_get(self, path, with_body=True):
+        if path in ("/docs/api/finance/preflight", "/docs/api/finance/overview"):
+            if not self.finance_primary or self.headers.get("Authorization") or not self.headers.get("Cookie"):
+                return self._json(403, {"error": "无权核对报销记录"})
+            from invoice_tasks import WorkflowChanged, WorkflowMappingError
+            try:
+                service = self._finance_client()
+                scope = self.headers.get("X-Workspace-ID"), self.headers.get("X-Finance-Viewer")
+                counts = (service.preflight(*scope, overview=True) if path.endswith("/overview")
+                          else service.preflight(*scope))
+            except WorkflowChanged:
+                return self._json(409, {"error": "工作流已变更，请刷新"})
+            except WorkflowMappingError:
+                if not path.endswith("/overview"):
+                    return self._json(503, {"error": "报销记录暂时无法核对"})
+                return self._json(422, {"error": "请核对报销工作流配置"})
+            except PermissionError:
+                return self._json(403, {"error": "无权核对报销记录"})
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, ArithmeticError):
+                return self._json(503, {"error": "报销记录暂时无法核对"})
+            return self._json(200, counts)
         parts = [p for p in path[len("/docs/api/"):].split("/") if p]
         if len(parts) == 4 and parts[0] == "papers" and parts[2] == "files":
             return self._send_paper_file(parts[1], parts[3], with_body)
@@ -1053,6 +1165,110 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def _task_authorization(self):
         header = self.headers.get("Authorization", "").split()
         return len(header) == 2 and header[0].lower() == "bearer" and header[1].startswith("mat_")
+
+    def _private_review(self, method, *, archive):
+        enabled = self.archive_review if archive else self.member_review
+        if not enabled:
+            return self._json(404, {"error": "disabled"})
+        if method != "GET":
+            return self._json(405, {"error": "GET only"})
+        workspace = self.graph_workspace_id
+        viewer = self.headers.get("X-Member-Viewer")
+        cookie = self.headers.get("Cookie")
+        if (not workspace or not viewer or not cookie or "Authorization" in self.headers
+                or self.headers.get_all("X-Workspace-ID") != [workspace]
+                or len(self.headers.get_all("X-Member-Viewer")) != 1
+                or len(self.headers.get_all("Cookie")) != 1):
+            return self._json(403, {"error": "denied"})
+        query = urlparse(self.path).query
+        project = None
+        if archive:
+            if query not in ("scope=task", "scope=chat"):
+                return self._json(400, {"error": "invalid"})
+        elif query:
+            try:
+                project = str(uuid.UUID(query.partition("=")[2]))
+            except ValueError:
+                return self._json(400, {"error": "invalid"})
+            if query != "project_id=" + project:
+                return self._json(400, {"error": "invalid"})
+
+        def get(path):
+            request = self._backend_request(path, {
+                "Cookie": cookie, "X-Workspace-ID": workspace, "Accept": "application/json",
+            })
+            try:
+                with INTERNAL_HTTP.open(request, timeout=5) as response:
+                    return json.load(response)
+            except urllib.error.HTTPError as exc:
+                if exc.code in (401, 403, 404):
+                    raise PermissionError from None
+                raise
+
+        try:
+            if not self.auth_check_url:
+                raise ValueError
+            if archive:
+                from archive_preflight import configured_review
+                result = configured_review(self.archive_settings, query.split("=")[1], get, workspace, viewer)
+            else:
+                result = self._member_counts(get, workspace, viewer, project)
+        except PermissionError:
+            return self._json(403, {"error": "denied"})
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, sqlite3.Error, RecursionError):
+            return self._json(503, {"error": "unavailable"})
+        return self._json(200, result)
+
+    def _member_counts(self, get, workspace, viewer, project):
+        from member_preflight import preflight
+        root = Path(self.member_snapshot) / ("synthetic-" + str(uuid.UUID(workspace)))
+        if (not root.is_absolute() or root.resolve() != root or not root.is_dir()
+                or any((root / name).is_symlink() for name in (".member-directory", ".member-training"))):
+            raise ValueError
+        return preflight(root, get, workspace, viewer, project)
+
+    def _knowledge_review(self, method, *, search=False):
+        if not self.knowledge_review:
+            return self._json(404, {"error": "disabled"})
+        if method != "GET":
+            return self._json(405, {"error": "GET only"})
+        workspace = self.headers.get("X-Workspace-ID")
+        viewer = self.headers.get("X-Knowledge-Viewer")
+        cookie = self.headers.get("Cookie")
+        if (not self.auth_check_url or not cookie or not workspace or not viewer
+                or "Authorization" in self.headers or urlparse(self.path).query):
+            return self._json(403, {"error": "denied"})
+
+        def get(path):
+            request = self._backend_request(path, {
+                "Cookie": cookie, "X-Workspace-ID": workspace, "Accept": "application/json",
+            })
+            try:
+                with INTERNAL_HTTP.open(request, timeout=5) as response:
+                    return json.load(response)
+            except urllib.error.HTTPError as exc:
+                if exc.code in (401, 403, 404):
+                    raise PermissionError from None
+                raise
+
+        from knowledge_preflight import review_manifest, search_terms
+        terms = None
+        if search:
+            try:
+                values = self.headers.get_all("X-Paper-Query", [])
+                if len(values) != 1 or len(values[0]) > 4096:
+                    raise ValueError
+                terms = search_terms(json.loads(unquote(values[0], errors="strict")))
+            except (ValueError, RecursionError):
+                return self._json(400, {"error": "invalid"})
+        try:
+            result = review_manifest(self.knowledge_snapshot, self.knowledge_digest,
+                                     workspace, viewer, get, terms=terms)
+        except PermissionError:
+            return self._json(403, {"error": "denied"})
+        except (OSError, ValueError, KeyError, AttributeError, TypeError, IndexError):
+            return self._json(503, {"error": "unavailable"})
+        return self._json(200, result)
 
     def _backend_request(self, path, headers):
         upstream = urlparse(self.auth_check_url)
@@ -1432,6 +1648,19 @@ def main():
                     help="手动登记支出的台账根目录（含 报销台账.xlsx）；默认取 --ledger 所在目录")
     args = ap.parse_args()
     DashboardHandler.root = args.root
+    DashboardHandler.archive_review = os.environ.get("PI_ARCHIVE_REVIEW") == "1"
+    if DashboardHandler.archive_review:
+        DashboardHandler.archive_settings = {
+            name: os.environ.get("PI_ARCHIVE_" + name, "") for name in (
+                "PROJECT_ID", "ISSUE_ID", "SESSION_ID", "CREATOR_ID",
+                "TASK_JSON", "TASK_SHA256", "CHAT_JSON", "CHAT_SHA256",
+            )
+        }
+    DashboardHandler.member_review = os.environ.get("PI_MEMBER_REVIEW") == "1"
+    DashboardHandler.member_snapshot = os.environ.get("PI_MEMBER_REVIEW_SNAPSHOT", "")
+    DashboardHandler.knowledge_review = os.environ.get("PI_KNOWLEDGE_REVIEW") == "1"
+    DashboardHandler.knowledge_snapshot = os.environ.get("PI_KNOWLEDGE_SNAPSHOT", "")
+    DashboardHandler.knowledge_digest = os.environ.get("PI_KNOWLEDGE_SHA256", "")
     DashboardHandler.auth_check_url = args.auth_check_url
     DashboardHandler.login_path = args.login_path
     DashboardHandler.knowledge_dir = args.knowledge_dir

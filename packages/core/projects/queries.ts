@@ -18,10 +18,21 @@ export const projectKeys = {
 // lookup for every issue row, breadcrumb and filter chip, and an issue in an
 // archived project still needs its project's name. Surfaces that offer a
 // project as a choice filter archived ones out (see isProjectArchived).
+const readProjects = () => api.listProjects({ include_archived: true });
+
 export function projectListOptions(wsId: string) {
   return queryOptions({
     queryKey: projectKeys.list(wsId),
-    queryFn: () => api.listProjects({ include_archived: true }),
+    queryFn: readProjects,
+    select: (data) => data.projects,
+  });
+}
+
+export function workbenchProjectOptions(wsId: string, userId: string, accessKey: string) {
+  return queryOptions({
+    queryKey: [...projectKeys.list(wsId), "workbench", userId, accessKey],
+    gcTime: 0,
+    queryFn: readProjects,
     select: (data) => data.projects,
   });
 }

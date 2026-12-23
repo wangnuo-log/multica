@@ -14,11 +14,18 @@ vi.mock("@multica/core/auth", () => ({
 vi.mock("../../navigation", () => ({ AppLink: "a" }));
 vi.mock("../../layout/page-header", () => ({ PageHeader: "header" }));
 
-function mount() {
+const events = vi.hoisted(() => new Map<string, () => void>());
+vi.mock("@multica/core/realtime", () => ({
+  useWSStatus: () => "connected",
+  useWSEvent: (type: string, handler: () => void) => events.set(type, handler),
+  useWSReconnect: (handler: () => void) => events.set("reconnect", handler),
+}));
+
+function mount(reviews = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return renderWithI18n(
     <QueryClientProvider client={client}>
-      <WorkspaceSlugProvider slug="team"><WorkbenchPage /></WorkspaceSlugProvider>
+      <WorkspaceSlugProvider slug="team"><WorkbenchPage finance={reviews} knowledge={reviews} /></WorkspaceSlugProvider>
     </QueryClientProvider>,
   );
 }
@@ -56,7 +63,7 @@ it("shows only open member assignments across pages and links to visible project
   }
   expect(view.getByText("2/3").closest("a")).toHaveAttribute("href", "/team/projects/p");
   expect(view.queryByText("Hidden")).toBeNull();
-  expect(view.getByText("Meetings and calendar")).toHaveAttribute("href", "/docs/calendar");
+  expect(view.getByText("Meetings and calendar")).toHaveAttribute("href", "/team/calendar");
   expect(view.container.querySelector("iframe")).toBeNull();
 });
 
@@ -118,7 +125,7 @@ it("opens the selected meeting with the signed-in workspace and member scope", a
   expect(fetch).toHaveBeenCalledWith("/docs/api/calendar/meetings", expect.objectContaining({
     headers: { "X-Workspace-ID": "ws", "X-Calendar-Member": "me" },
   }));
-  expect(meeting.closest("a")).toHaveAttribute("href", "/docs/calendar?day=2026-12-22&view=meetings&meeting=meeting");
+  expect(meeting.closest("a")).toHaveAttribute("href", "/team/calendar?day=2026-12-22&view=meetings&meeting=meeting");
 });
 
 it("keeps tasks available when meeting access fails", async () => {
@@ -208,4 +215,49 @@ it.each(["team", "project"])("registers a scoped %s meeting", async (kind) => {
   expect(JSON.parse(String(options?.body))).toMatchObject({
     kind, participants: kind === "team" ? ["m"] : [], project_id: kind === "project" ? "p" : "",
   });
+});
+
+it("discards open private panels on removal and reconnect without replaying requests", async () => {
+  api.listIssues.mockResolvedValue({ issues: [], total: 0 });
+  api.listProjects.mockResolvedValue({ projects: [] });
+  const view = mount(true);
+  for (const type of ["project:members_changed", "reconnect"]) {
+    const buttons = await view.findAllByText("Show counts");
+    expect(buttons).toHaveLength(2);
+    buttons.forEach((button) => fireEvent.click(button));
+    expect(view.getAllByText("Hide")).toHaveLength(2);
+    const calls = vi.mocked(fetch).mock.calls.length;
+    act(() => events.get(type)!());
+    expect(view.queryByText("Hide")).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(calls);
+  }
+});
+
+it("drops revoked agenda rows and ignores older responses after reconnect", async () => {
+  const legal = { id: "keep", title: "Mine", workspace_id: "ws", assignee_type: "member",
+    assignee_id: "me", status: "todo" };
+  const privateTask = { ...legal, id: "secret", project_id: "private", title: "Restricted" };
+  const both = { issues: [legal, privateTask], total: 2 };
+  const projects = { projects: [{ workspace_id: "ws", id: "private", title: "Private project" }] };
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  api.listIssues.mockResolvedValueOnce(both).mockImplementationOnce(async () => { await held; return both; })
+    .mockResolvedValue({ issues: [legal], total: 1 });
+  api.listProjects.mockResolvedValueOnce(projects).mockImplementationOnce(async () => { await held; return projects; })
+    .mockResolvedValue({ projects: [] });
+  const view = mount();
+  expect(await view.findByText("Restricted")).toBeVisible();
+  expect(await view.findByText("Private project")).toBeVisible();
+  function checkHidden() {
+    expect(view.queryByText("Restricted")).toBeNull();
+    expect(view.queryByText("Private project")).toBeNull();
+    expect(view.container.querySelector('a[href="/team/issues/secret"],a[href="/team/projects/private"]')).toBeNull();
+  }
+  act(() => events.get("reconnect")!());
+  checkHidden();
+  act(() => events.get("project:members_changed")!());
+  expect(await view.findByText("Mine")).toBeVisible();
+  await act(async () => { release(); await held; });
+  checkHidden();
+  expect(view.getByText("Mine").closest("a")).toHaveAttribute("href", "/team/issues/keep");
 });

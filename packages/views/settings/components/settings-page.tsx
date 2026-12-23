@@ -82,6 +82,7 @@ export interface ExtraSettingsTab {
 }
 
 interface SettingsPageProps {
+  nativeTraining?: boolean;
   capabilityTagsEnabled?: boolean;
   trainingEnabled?: boolean;
   /** Device settings supplied by the desktop platform. */
@@ -133,6 +134,7 @@ export function SettingsPage({
   extraDeviceTabs = [],
   capabilityTagsEnabled = false,
   trainingEnabled = false,
+  nativeTraining = false,
 }: SettingsPageProps = {}) {
   const { t } = useT("settings");
   const workspace = useCurrentWorkspace();
@@ -168,7 +170,7 @@ export function SettingsPage({
             entry("profile", t(($) => $.page.tabs.profile), User, <AccountTab />),
             ...(trainingEnabled && workspace?.id
               ? [entry("training", t(($) => $.training.mine), GraduationCap,
-                  <MyTrainingTab workspaceId={workspace.id} />, { wide: true })]
+                  <MyTrainingTab native={nativeTraining} workspaceId={workspace.id} />, { wide: true })]
               : []),
             entry(
               "preferences",

@@ -1,5 +1,6 @@
 "use client";
 
+import { NativeTraining } from "./native-training";
 import { Button } from "@multica/ui/components/ui/button";
 import {
   Dialog,
@@ -27,8 +28,9 @@ function TrainingFrame({ workspaceId, memberId, title }: {
   );
 }
 
-export function MyTrainingTab({ workspaceId }: { workspaceId: string }) {
+export function MyTrainingTab({ workspaceId, native }: { workspaceId: string; native?: boolean }) {
   const { t } = useT("settings");
+  if (native) return <NativeTraining workspaceId={workspaceId} />;
   return <TrainingFrame workspaceId={workspaceId} title={t(($) => $.training.mine)} />;
 }
 

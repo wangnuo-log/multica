@@ -768,9 +768,10 @@ export function issueAttachmentsOptions(issueId: string) {
 }
 
 
-export function personalAgendaOptions(wsId: string, userId: string) {
+export function personalAgendaOptions(wsId: string, userId: string, accessKey: string) {
   return queryOptions({
-    queryKey: [...issueKeys.all(wsId), "personal-agenda", userId],
+    queryKey: [...issueKeys.all(wsId), "personal-agenda", userId, accessKey],
+    gcTime: 0,
     enabled: !!wsId && !!userId,
     refetchInterval: 60_000,
     queryFn: async ({ signal }) => {
@@ -787,6 +788,7 @@ export function personalAgendaOptions(wsId: string, userId: string) {
           limit: 100,
           offset,
         });
+        signal.throwIfAborted();
         for (const issue of issues) {
           const category = issueStatusCategory(issue);
           if (issue.workspace_id !== wsId || issue.assignee_type !== "member" ||

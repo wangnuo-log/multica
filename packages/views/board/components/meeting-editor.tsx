@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { saveMeeting } from "./native-meetings";
 import { generateUUID } from "@multica/core/utils";
 import { memberListOptions } from "@multica/core/workspace/queries";
 import { projectListOptions } from "@multica/core/projects/queries";
@@ -22,6 +23,9 @@ export type Meeting = {
 };
 
 type Props = {
+  native?: boolean;
+  checkingAccess?: boolean;
+  onAudienceChange?: () => void;
   ws: string;
   user: string;
   day: string;
@@ -29,7 +33,7 @@ type Props = {
   onClose: () => void;
 };
 
-export function MeetingEditor({ ws, user, day, item, onClose }: Props) {
+export function MeetingEditor({ native, checkingAccess, onAudienceChange, ws, user, day, item, onClose }: Props) {
   const { t } = useT("layout");
   const client = useQueryClient();
   const [id] = useState(() => item?.id ?? generateUUID());
@@ -40,7 +44,7 @@ export function MeetingEditor({ ws, user, day, item, onClose }: Props) {
   const save = useMutation({
     retry: false,
     mutationFn: async (fields: FormData) => {
-      const response = await fetch("/docs/api/calendar/schedule", {
+      const response = await saveMeeting(native ? "/api/meetings/schedule" : undefined, "/docs/api/calendar/schedule", {
         method: "POST",
         redirect: "error",
         headers: {
@@ -59,7 +63,7 @@ export function MeetingEditor({ ws, user, day, item, onClose }: Props) {
           participants: fields.getAll("participants"),
         }),
       });
-      if (!response.ok || (await response.json()).id !== id) throw new Error("Meeting save failed");
+      if (!response || typeof response !== "object" || !("id" in response) || response.id !== id) throw new Error("Meeting save failed");
     },
     onSuccess: onClose,
     onSettled: () => {
@@ -69,7 +73,7 @@ export function MeetingEditor({ ws, user, day, item, onClose }: Props) {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (save.isPending) return;
+    if (checkingAccess || save.isPending) return;
     const fields = new FormData(event.currentTarget);
     const end = String(fields.get("end"));
     if (!String(fields.get("title")).trim() || (end && end <= String(fields.get("start"))) ||
@@ -89,14 +93,17 @@ export function MeetingEditor({ ws, user, day, item, onClose }: Props) {
           <DialogDescription>{t(($) => $.meeting.zone)}</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4">
-          <fieldset disabled={save.isPending} className="grid max-h-[55vh] min-w-0 gap-3 overflow-y-auto p-1 text-body">
+          <fieldset disabled={checkingAccess || save.isPending} className="grid max-h-[55vh] min-w-0 gap-3 overflow-y-auto p-1 text-body">
             <label>{t(($) => $.meeting.title)}
               <Input name="title" required maxLength={160} defaultValue={item?.title} />
             </label>
             {!item && (
               <label>{t(($) => $.meeting.kind)}
                 <select className="block w-full rounded-md border bg-background p-2"
-                  value={kind} onChange={(event) => setKind(event.target.value)}>
+                  value={kind} onChange={(event) => {
+                    onAudienceChange?.();
+                    setKind(event.target.value);
+                  }}>
                   <option value="personal">{t(($) => $.meeting.personal)}</option>
                   <option value="team">{t(($) => $.meeting.team)}</option>
                   <option value="project">{t(($) => $.meeting.project)}</option>
@@ -150,7 +157,7 @@ export function MeetingEditor({ ws, user, day, item, onClose }: Props) {
             <Button type="button" variant="outline" disabled={save.isPending} onClick={onClose}>
               {t(($) => $.meeting.cancel)}
             </Button>
-            <Button type="submit" disabled={save.isPending}>{t(($) => $.meeting.save)}</Button>
+            <Button type="submit" disabled={checkingAccess || save.isPending}>{t(($) => $.meeting.save)}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

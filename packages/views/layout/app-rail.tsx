@@ -375,8 +375,8 @@ export function AppRail({
   // place when the flag is turned on; it is only left out of what renders.
   const docsEnabled = useFeatureEnabled(DOCS_V1_FLAG, false);
   const visibleOrder = useMemo(
-    () => order.filter((id) => id !== "achievements" && (docsEnabled || id !== "docs") &&
-      (piPages || id !== "knowledge-graph")),
+    () => order.filter((id) => (docsEnabled || id !== "docs") &&
+      (piPages || (id !== "knowledge-graph" && id !== "achievements"))),
     [docsEnabled, order, piPages],
   );
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));

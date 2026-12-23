@@ -100,6 +100,8 @@ def panels(issue, comments, members, slug, entries, uploads, archive_status):
         activity += warning or '<p>暂无评论</p>'
     attachments = []
     for aid, name in files.items():
+        if not schedule.visible_name(name):
+            continue
         preview = f'/{quote(slug,safe="")}/attachments/{aid}/preview'
         attachments.append(f'<article>{escape(name)}<p><a target="_top" href="{preview}">预览</a> · '
                            f'<a download href="/api/attachments/{aid}/download">下载</a></p></article>')

@@ -263,7 +263,7 @@ describe("AppRail spaces", () => {
     renderRail();
 
     expect(link("/workspace/team-home")).toBeNull();
-    expect(link("/workspace/achievements")).toBeNull();
+    expect(link("/workspace/achievements")).toBeTruthy();
     expect(link("/workspace/calendar")).toBeTruthy();
     expect(link("/workspace/knowledge-graph")).toHaveAttribute("aria-current", "page");
     expect(link("/workspace/board")).not.toHaveAttribute("aria-current");
