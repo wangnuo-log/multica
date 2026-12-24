@@ -36,8 +36,11 @@ function Personal({ ws, user }: { ws: string; user: string }) {
     return false;
   }
   const accessEpoch = useRef(0);
-  function clearAccess() {
+  function invalidatePendingRequests() {
     accessEpoch.current++;
+  }
+  function clearAccess() {
+    invalidatePendingRequests();
     setRecord(undefined);
     setError(true);
   }
@@ -65,6 +68,7 @@ function Personal({ ws, user }: { ws: string; user: string }) {
       if (!controller.signal.aborted) setError(true);
     });
     return () => {
+      invalidatePendingRequests();
       controller.abort();
       window.clearInterval(timer);
       window.removeEventListener("pageshow", check);
@@ -74,14 +78,16 @@ function Personal({ ws, user }: { ws: string; user: string }) {
 
   async function submit(input: { id: string; text: string }) {
     if (!current()) throw new Error();
+    const epoch = accessEpoch.current;
     const res = await fetch(path, {
       headers: { ...headers, "Content-Type": "application/json", "X-Requested-With": "pi-members" },
       method: "PUT", body: JSON.stringify(input), cache: "no-store", redirect: "error",
     });
+    if (epoch !== accessEpoch.current) throw new Error();
     if (res.status === 403 || res.status === 401) {
       clearAccess();
     }
-    if (!res.ok || (await res.json()).id !== input.id || !current()) throw new Error();
+    if (!res.ok || (await res.json()).id !== input.id || epoch !== accessEpoch.current || !current()) throw new Error();
     await read().catch((e) => { setError(true); throw e; });
   }
   const plan = record?.plan;
